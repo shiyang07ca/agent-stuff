@@ -53,7 +53,7 @@
           }
         },
         {
-          "id": "gpt-6.2-astra",
+          "id": "gpt-6-astra",
           "name": "GPT-6 Astra (Sub2API)",
           "reasoning": true,
           "thinkingLevelMap": {
