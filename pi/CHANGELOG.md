@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+* 新增 `/sharpen`、`/reframe` 和 `/reflect` 提示命令，支持执行前复述并深化任务提示词、映射领域专业术语，以及会话后提炼结构化防呆项与技能修订草案；同步强化 `/orchestrate` 对真实产物与运行时副作用的验收要求。
 * 将 `audio-transcription`、`commit`、`ghidra`、`github`、`librarian`、`sentry`、`tmux`、`uv` 和 `web-browser` 迁至 agents 全局技能配置并移除本仓库副本；使用前需启用 agents 配置，浏览器技能需先在新源目录安装 npm 依赖，随后重新加载 Pi。`summarize`、`update-changelog` 和三个 Pi 专用技能继续保留，缓存及凭据位置不变。
 * 重构 background 交互：`/background` 打开英文任务面板，支持启动引导、历史记录、再次启动、停止和确认清理；日志支持滚动、暂停及自动跟随，命令支持名称和 ID 补全，旧失败不再累积到当前异常状态。
 * 调整 background 工具接口：logs/stop 的 `id` 参数替换为 `target`，支持名称、完整 UUID 和唯一 UUID 前缀，不保留旧参数兼容；list 默认展示当前任务，使用 `history: true` 查询所有运行记录。

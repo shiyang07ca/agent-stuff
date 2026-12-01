@@ -152,6 +152,10 @@ source = "custom-skills/engineering/handoff"
 invocation = "explicit"
 
 [[skills]]
+source = "custom-skills/engineering/correct"
+invocation = "explicit"
+
+[[skills]]
 source = "vendors/baoyu-skills/skills/baoyu-article-illustrator"
 invocation = "explicit"
 

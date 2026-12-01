@@ -46,6 +46,9 @@ Prompt commands 位于 [`commands`](commands)：
 - [`/explain`](commands/explain.md)：临时讲解助手。解释当前卡点、公式、截图、Anki 卡片、文档或代码，支持自然追问；不主动组织课程或保存学习进度。例如：`/explain 为什么标准化要除以标准差？`。也可以附上材料或文件路径；不带参数时结合当前对话确定解释对象。后续直接说“没懂”“举个例子”或“展开推导”即可，无需重复调用。
 - [`/onboard`](commands/onboard.md)：只读快速入门。无参数时介绍当前工程的业务与主要架构；有参数时只介绍指定的主题、模块或路径及必要背景，例如：`/onboard 权限和数据模型`、`/onboard extensions/orchestration`。
 - [`/plan`](commands/plan.md)：规划访谈模式。先检查项目，再通过短轮次问题把粗略想法整理为可执行计划；只规划，不实施。
+- [`/sharpen`](commands/sharpen.md)：任务深化重写。先用白话复述真实目标与约束，再从专家关注点、一手材料、方法工具和客观证据四个角度深化问题并重写提示词；只重写，不直接执行。
+- [`/reframe`](commands/reframe.md)：领域概念重述。从当前代码和描述出发梳理核心专业术语、真实出处及相邻领域解法，再用准确概念改写问题描述。
+- [`/reflect`](commands/reflect.md)：会话复盘。默认只读回顾当前对话中的纠正、试错与漏检，优先拆出结构化防呆建议，再给出必要的规则或技能最小修订草案。
 
 ### workflow 快捷命令
 

@@ -31,7 +31,7 @@ try {
     assert.deepEqual(result.diagnostics, [], "Resource diagnostics");
   }
   assert.equal(loader.getSkills().skills.length, 5);
-  assert.equal(loader.getPrompts().prompts.length, 3);
+  assert.equal(loader.getPrompts().prompts.length, 6);
   assert.equal(loader.getThemes().themes.length, 3);
   const runtime = await ModelRuntime.create({
     modelsPath: join(shared, "models.json"),
@@ -49,7 +49,7 @@ try {
     const slash = reference.indexOf("/");
     assert.ok(runtime.getModel(reference.slice(0, slash), reference.slice(slash + 1)), `Missing model ${reference}`);
   }
-  console.log(`PASS: ${expected.length} extensions, 5 skills, 3 prompts, 3 themes and configured models load with Pi; no network or user state.`);
+  console.log(`PASS: ${expected.length} extensions, 5 skills, 6 prompts, 3 themes and configured models load with Pi; no network or user state.`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

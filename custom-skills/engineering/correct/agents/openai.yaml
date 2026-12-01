@@ -1,0 +1,5 @@
+interface:
+  display_name: "correct"
+  short_description: "用代码结构、自动检查或测试消除反复出现的 Agent 错误"
+policy:
+  allow_implicit_invocation: false

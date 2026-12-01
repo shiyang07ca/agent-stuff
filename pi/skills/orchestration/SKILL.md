@@ -70,7 +70,7 @@ DECISIONS_NEEDED:
 
 新实现及调查的默认 `profile` 由 `extensions/orchestrate.ts` 的 `CONFIG.defaultImplementationProfile` 手动配置；可用值直接来自 `CONFIG.implementers` 的键。各 `profile` 的 `provider`、`model` 和 `thinking` 也在 `CONFIG` 中配置，没有逐任务 `thinking` 覆盖。续接的 model 配置沿用原记录，不受默认值变化影响，原 `profile` 缺失时明确失败。model 不可用或认证失败必须报告，不得静默换 model 或降低 thinking level。阶段验证完成立即交回，遇到重要规格缺口也交回，不自行实现下一阶段。
 
-验证先运行最小相关集合并设置命令超时；测试挂起后定位具体用例，不反复等待同一批测试。管道必须保留测试进程的退出码，例如启用 `pipefail`。不得遗留 background 进程或守护进程。
+验证先运行最小相关集合并设置命令超时；编译或静态检查通过不替代目标行为验证，涉及运行时行为或状态写入时需核对实际输出或持久化结果。测试挂起后定位具体用例，不反复等待同一批测试。管道必须保留测试进程的退出码，例如启用 `pipefail`。不得遗留 background 进程或守护进程。
 
 ### 实现续接
 
@@ -100,7 +100,7 @@ VERDICT: ship | fix-first | rethink
 
 编排规则在模式开启时由 `context_with_system` 注入每个请求副本的首条系统消息（`orchestration` section，不写入 session），覆盖 Goal 续跑等扩展消息触发的运行和自定义 `SYSTEM.md`；模式不变时规则文本固定，减少规则自身引起的缓存变化。其他扩展在 `before_agent_start` 返回完整 `systemPrompt` 时，Pi 的强制提示投影会覆盖此注入，两者不兼容。用户发起的运行另外注入不显示的 `orchestrate-worktree` 简短 worktree 状态消息。`inspect_worktree` 的 `paths` 接收相对当前工作目录或绝对的字面文件、目录路径，不支持 glob；省略时检查整个 worktree。`include_diff: false` 只查状态，不运行 diff 查询。工具显示暂存和未暂存 diff，输出上限为 48000 字节或 2000 行，状态和单份 diff 另有上限；截断后缩小范围并读取必要内容。未跟踪文件必须显式 `read`，Git 不可用明确表示证据不可用，不等于 worktree 干净。
 
-子进程运行状态、实现者 `STATUS` 和主会话验收分别判断。正常运行结束只表示运行结束；缺失或无法识别的报告状态为 `unconfirmed`，不默认完成，不自动重试补报告。即使报告 `completed`，也不表示已验收。核对修改内容、具体验证命令及退出码、未验证项和待决定问题；可按风险检查原始报告及 JSONL 工具记录，必要时直接运行最小相关检查，不要求重复全部验证。最终答复说明实际验证及剩余风险。
+子进程运行状态、实现者 `STATUS` 和主会话验收分别判断。正常运行结束只表示运行结束；缺失或无法识别的报告状态为 `unconfirmed`，不默认完成，不自动重试补报告。即使报告 `completed`，也不表示已验收。核对修改内容、具体验证命令及退出码、实际产物与副作用证据（不只看编译通过或自述结论）、未验证项和待决定问题；可按风险检查原始报告及 JSONL 工具记录，必要时直接运行最小相关检查，不要求重复全部验证。最终答复说明实际验证及剩余风险。
 
 ## 运行状态
 
