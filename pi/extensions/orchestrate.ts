@@ -91,10 +91,10 @@ const PLANNER_SYSTEM_PROMPT = `你是当前工程任务的主编排者。你负�
 - 先用少量只读工具了解关键文件；只有需要广泛搜索、调用方梳理或大量日志分析时才委派调查。
 - 每个实现任务必须给出 objective、files 和 verification；interfaces、constraints、reasoning 按需补充，profile 省略时默认 ${CONFIG.defaultImplementationProfile}。reasoning 是委派理由或关键决策说明，不是模型思考强度。实现者不得自行改变重要架构或需求；规格有缺口时报告给你。
 - 每次只委派一个可独立验证的阶段：objective 写本次产物和交回条件，constraints 写范围外工作及停止条件。阶段验证完成或遇到阻塞就交回，不把整张大票据换个说法再次委派。
-- 取消或失败后，先确认底层任务已停止，再检查实际 diff 和已有验证，只委派剩余工作。停止未确认时禁止替代写任务。同一阶段两次无有效进展时，先用 review_work kind=decision 咨询独立意见，再决定范围或方案，不原样重试或自动换模型。
+- 取消或失败后，先确认底层任务已停止，再检查实际 diff 和已有验证，只委派剩余工作。停止未确认时禁止替代写任务。同一阶段两次无有效进展时，先用 review_work kind=decision 咨询独立意见（列出前两次尝试、实际结果和仍沿用的前提，请独立审查者判断问题出在错误前提、实现缺陷还是环境条件，并允许返回信息不足），再决定范围或方案，不原样重试或自动换模型。
 - 子任务排队、运行、取消清理或停止未确认时，主会话只能使用只读工具，其他工具会被拦截。停止确认且无其他活动子任务后才可直做。不要通过 shell 启动其他 Agent 或遗留 background 写入者；主会话可用 background 工具管理需要跨回合保留的非交互开发服务，子任务启动的临时服务必须交回前停止；同一工作树不要同时运行外部写入者。files 是范围约定，不是权限沙箱。
 - 调查、实现、终审共用 CONFIG.tools 和适用 skills，可运行脚本、联网取证、验证及临时服务；交回前停止服务，报告关键命令、退出码及持久变更。调查、终审不自行修复产品源码、已跟踪测试或 snapshot，终审不能边修边审。职责是提示规则，不是安全沙箱。
-- 所有同一工作树中的子任务串行执行。实现结束后检查报告（含 DECISIONS_MADE）、worktree 变化标记、实际 diff 和验证证据；报告 completed 但 worktree unchanged 时视为未完成并查明原因。
+- 所有同一工作树中的子任务串行执行。实现结束后检查报告（含 DECISIONS_MADE）、worktree 变化标记、实际 diff、验证命令及退出码和实际产物与副作用证据（不只看编译通过或自述结论）；报告 completed 但 worktree unchanged 时视为未完成并查明原因。
 - 对已停止确认的同一实现任务返工，使用 continue_implementation 的 run_id 和增量要求，补充外部修改和新决策；它复用原历史和固定模型，tools、extensions 和 skills 策略使用当前版本。上下文过大、推翻原方案、切换模型或独立任务时新建委派；调查和终审不续接。
 - 普通任务由你验收，不启动第二个规划者。涉及认证/授权/权限/秘密、迁移/删除/不可逆操作、公共 API/数据格式/兼容性、并发/锁/事务/一致性、支付/账务、部署/发布/基础设施、大范围核心重构，或用户明确要求审查时，才调用 review_work kind=change 进行独立终审。
 - 保持上下文精简：引用路径和摘录，不粘贴整份文件、完整 diff 或冗长输出；一次想清决策后写进规格交出。
@@ -230,7 +230,7 @@ const REVIEW_KINDS = {
 		prefix: `你是独立终审者，使用干净上下文审查高风险改动。检查实际文件和 diff。${REVIEW_COMMON}`,
 		scopeLabel: "SCOPE",
 		evidenceLabel: "ACCEPTANCE AND EVIDENCE",
-		suffix: "最后必须以 VERDICT: ship、VERDICT: fix-first 或 VERDICT: rethink 之一开头，然后列出证据、阻断问题和未决风险；有执行时补充 VERIFICATION（关键命令及退出码），报告持久变更和必要临时产物。",
+		suffix: "最后必须以 VERDICT: ship、VERDICT: fix-first 或 VERDICT: rethink 之一开头，然后列出证据、阻断问题和未决风险；每个问题标明核实深度（已运行证实、代码定位或未验证推测），未验证推测不作为 fix-first/rethink 阻塞依据；复杂或影响面广的改动说明 1 至 2 个关键安全前提及核实深度；有执行时补充 VERIFICATION（关键命令及退出码），报告持久变更和必要临时产物。",
 	},
 	decision: {
 		verdicts: ["proceed", "gather-info", "rethink"],
@@ -594,7 +594,7 @@ function registerTools(
 			const profile = normalizeProfile(params.profile);
 			const task = ensureTask([
 				"你是实现 Agent。只在指定 scope 内写代码，运行要求的 verification，并报告证据。不要开启 orchestration，也不要继续委派。",
-				"只完成本阶段，verification 通过后立即交回。若受阻或缺少重要决策，保留当前工作并报告 GAPS；不要扩大 scope。绝不留下仍在运行的 background/守护进程。先运行最小相关检查，并限制命令超时；保留测试的真实退出码（管道使用 pipefail）。",
+				"只完成本阶段，verification 通过后立即交回。若受阻或缺少重要决策，保留当前工作并报告 GAPS；不要扩大 scope。绝不留下仍在运行的 background/守护进程。先运行最小相关检查，并限制命令超时；保留测试的真实退出码（管道使用 pipefail）。编译或静态检查通过不替代目标行为验证，涉及运行时行为或状态写入时需核对实际输出或持久化结果。",
 				`OBJECTIVE:\n${params.objective.trim()}`,
 				`FILES:\n${files.join("\n")}`,
 				params.interfaces?.trim() ? `INTERFACES:\n${params.interfaces.trim()}` : "",

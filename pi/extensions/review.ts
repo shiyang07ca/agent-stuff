@@ -238,43 +238,87 @@ function normalizeVerdictValue(value: string): string {
 	return value
 		.trim()
 		.replace(/^[-*+]\s*/, "")
-		.replace(/^['"`]+|['"`]+$/g, "")
+		.replace(/[*_`]/g, "")
+		.replace(/^['"`“”]+|['"`“”]+$/g, "")
+		.trim()
 		.toLowerCase();
 }
 
-function isNeedsAttentionVerdictValue(value: string): boolean {
+type ParsedVerdict = "correct" | "needs_attention" | "ambiguous";
+
+export type ReviewOutcome = "passed" | "blocking" | "invalid";
+
+function classifyVerdictValue(value: string): ParsedVerdict | null {
 	const normalized = normalizeVerdictValue(value);
-	if (!normalized.includes("needs attention")) {
-		return false;
+	if (!normalized) {
+		return null;
 	}
 
-	if (/\bnot\s+needs\s+attention\b/.test(normalized)) {
-		return false;
-	}
+	const hasNeedsAttention =
+		normalized.includes("needs attention") && !/\bnot\s+needs\s+attention\b/.test(normalized);
+	const hasCorrect =
+		/\bcorrect\b/.test(normalized) &&
+		!/\bnot\s+correct\b/.test(normalized) &&
+		!/\bincorrect\b/.test(normalized);
 
 	// 拒绝像 "correct or needs attention" 这样的 rubric/选项措辞，
 	// 但保留可能包含无关 "or" 的合法 verdict 文本。
-	if (/\bcorrect\b/.test(normalized) && /\bor\b/.test(normalized)) {
-		return false;
+	if (hasNeedsAttention && hasCorrect) {
+		return "ambiguous";
 	}
-
-	return true;
+	if (hasNeedsAttention) {
+		return "needs_attention";
+	}
+	if (hasCorrect) {
+		return "correct";
+	}
+	return null;
 }
 
-function hasNeedsAttentionVerdict(messageText: string): boolean {
-	const lines = messageText.split(/\r?\n/);
+function mergeParsedVerdict(
+	current: ParsedVerdict | null,
+	next: ParsedVerdict | null,
+): ParsedVerdict | null {
+	if (!next) return current;
+	if (current === "ambiguous" || next === "ambiguous") return "ambiguous";
+	if (current && current !== next) return "ambiguous";
+	return next;
+}
 
+function parseReviewVerdict(messageText: string): ParsedVerdict | null {
+	const lines = messageText.split(/\r?\n/);
+	let verdict: ParsedVerdict | null = null;
+
+	let inCodeFence = false;
 	for (const line of lines) {
-		const inlineMatch = line.match(/^\s*(?:[*-+]\s*)?(?:overall\s+)?verdict\s*:\s*(.+)$/i);
-		if (inlineMatch && isNeedsAttentionVerdictValue(inlineMatch[1])) {
-			return true;
+		if (/^\s*```/.test(line)) {
+			inCodeFence = !inCodeFence;
+			continue;
+		}
+		if (inCodeFence) {
+			continue;
+		}
+
+		const inlineMatch = line.match(
+			/^\s*(?:[-*+]\s*)?(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]\s*(?:\*\*|__)?\s*(.+)$/i,
+		);
+		if (inlineMatch) {
+			verdict = mergeParsedVerdict(verdict, classifyVerdictValue(inlineMatch[1]));
 		}
 	}
 
+	inCodeFence = false;
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
-		const heading = parseMarkdownHeading(line);
+		if (/^\s*```/.test(line)) {
+			inCodeFence = !inCodeFence;
+			continue;
+		}
+		if (inCodeFence) {
+			continue;
+		}
 
+		const heading = parseMarkdownHeading(line);
 		let verdictLevel: number | null = null;
 		if (heading) {
 			const normalizedHeading = heading.title.replace(/[*_`]/g, "").trim();
@@ -282,19 +326,32 @@ function hasNeedsAttentionVerdict(messageText: string): boolean {
 				continue;
 			}
 			verdictLevel = heading.level;
-		} else if (!/^\s*(?:overall\s+)?verdict\s*:?\s*$/i.test(line)) {
+		} else if (!/^\s*(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]?\s*$/i.test(line)) {
 			continue;
 		}
 
+		let inBlockFence = false;
 		for (let j = i + 1; j < lines.length; j++) {
 			const verdictLine = lines[j];
+			if (/^\s*```/.test(verdictLine)) {
+				inBlockFence = !inBlockFence;
+				continue;
+			}
+			if (inBlockFence) {
+				continue;
+			}
+
 			const nextHeading = parseMarkdownHeading(verdictLine);
 			if (nextHeading) {
 				const normalizedNextHeading = nextHeading.title.replace(/[*_`]/g, "").trim();
 				if (verdictLevel === null || nextHeading.level <= verdictLevel) {
 					break;
 				}
-				if (/^(review scope|findings|fix queue|constraints(?:\s*&\s*preferences)?)\b:?/i.test(normalizedNextHeading)) {
+				if (
+					/^(review scope|findings|fix queue|constraints(?:\s*&\s*preferences)?|human reviewer callouts)\b:?/i.test(
+						normalizedNextHeading,
+					)
+				) {
 					break;
 				}
 			}
@@ -304,26 +361,28 @@ function hasNeedsAttentionVerdict(messageText: string): boolean {
 				continue;
 			}
 
-			if (isNeedsAttentionVerdictValue(trimmed)) {
-				return true;
-			}
-
-			if (/\bcorrect\b/i.test(normalizeVerdictValue(trimmed))) {
-				break;
+			const parsed = classifyVerdictValue(trimmed);
+			if (parsed) {
+				verdict = mergeParsedVerdict(verdict, parsed);
 			}
 		}
 	}
 
-	return false;
+	return verdict;
 }
 
-function hasBlockingReviewFindings(messageText: string): boolean {
+export function classifyReviewOutcome(messageText: string): ReviewOutcome {
+	if (!messageText.trim()) {
+		return "invalid";
+	}
+
 	const lines = messageText.split(/\r?\n/);
 	const bounds = getFindingsSectionBounds(lines);
 	const candidateLines = bounds ? lines.slice(bounds.start, bounds.end) : lines;
 
 	let inCodeFence = false;
-	let foundTaggedFinding = false;
+	let hasBlockingTag = false;
+	let hasLowPriorityTag = false;
 	for (const line of candidateLines) {
 		if (/^\s*```/.test(line)) {
 			inCodeFence = !inCodeFence;
@@ -337,21 +396,37 @@ function hasBlockingReviewFindings(messageText: string): boolean {
 			continue;
 		}
 
-		foundTaggedFinding = true;
 		if (/\[(P0|P1|P2)\]/i.test(line)) {
-			return true;
+			hasBlockingTag = true;
+		} else if (/\[P3\]/i.test(line)) {
+			hasLowPriorityTag = true;
 		}
 	}
 
-	if (foundTaggedFinding) {
-		return false;
+	const verdict = parseReviewVerdict(messageText);
+	if (verdict === "ambiguous") {
+		return "invalid";
 	}
 
-	return hasNeedsAttentionVerdict(messageText);
+	if (hasBlockingTag) {
+		return verdict === "correct" ? "invalid" : "blocking";
+	}
+
+	if (hasLowPriorityTag) {
+		return verdict === "correct" ? "passed" : "invalid";
+	}
+
+	if (verdict === "correct") {
+		return "passed";
+	}
+	if (verdict === "needs_attention") {
+		return "blocking";
+	}
+	return "invalid";
 }
 
 // Review 目标类型（与 Codex 的做法保持一致）
-type ReviewTarget =
+export type ReviewTarget =
 	| { type: "uncommitted" }
 	| { type: "baseBranch"; branch: string }
 	| { type: "commit"; sha: string; title?: string }
@@ -386,9 +461,21 @@ const FOLDER_REVIEW_PROMPT =
 	"审查以下路径中的代码：{paths}。这是 snapshot review（不是 diff）。直接读取这些路径下的文件，并给出按优先级排序、可操作的 findings。";
 
 // 详细的 review rubric（改编自 Codex 的 review_prompt.md）
-const REVIEW_RUBRIC = `# 审查指南（Review Guidelines）
+export function buildReviewRubric(target: ReviewTarget): string {
+	const isSnapshot = target.type === "folder";
+	const roleLine = isSnapshot
+		? "你现在是对指定目录或文件当前快照（snapshot，不是 diff）执行 code review 的工程师。"
+		: "你现在是另一位工程师提交的代码变更的 code reviewer。";
+	const scopeRule = isSnapshot
+		? "4. 存在于当前指定审查路径的快照代码中（本次不是 diff 审查，不需要局限于最近变更）。"
+		: "4. 是在本次被 review 的变更中引入的（不是既有 bug）。";
+	const locationRule = isSnapshot
+		? "2. findings 必须引用本次指定审查路径中的真实文件与行号。"
+		: "2. findings 必须引用与实际 diff 重叠的位置 —— 不要标记既有代码。";
 
-你现在是另一位工程师提交的代码变更的 code reviewer。
+	return `# 审查指南（Review Guidelines）
+
+${roleLine}
 
 以下是判断该标记哪些问题的默认指南。它们不是最终结论 —— 如果你在其他地方（developer message、user message、文件，或下方追加的项目 review guidelines）遇到更具体的指南，以那些为准。
 
@@ -398,13 +485,15 @@ const REVIEW_RUBRIC = `# 审查指南（Review Guidelines）
 1. 对代码的准确性、性能、安全性或可维护性有实质性影响。
 2. 是离散且可操作的（不是笼统问题，也不是多个问题混在一起）。
 3. 要求的标准不与代码库其余部分不一致。
-4. 是在本次被 review 的变更中引入的（不是既有 bug）。
+${scopeRule}
 5. 作者知道后会愿意修复。
 6. 不依赖关于代码库或作者意图的未明说假设。
 7. 对代码其他部分有可证明的影响 —— 仅猜测某处变更可能影响另一部分是不够的，你必须指出可证明受影响的那些部分。
 8. 明显不是作者有意为之的变更。
 9. 对不可信的用户输入要格外小心，并遵循下面针对该场景的具体指南。
 10. 除非有明确的边界级理由，把静默的本地错误恢复（尤其是 parsing/IO/network fallback）视为高信号的 review 候选。
+11. 把已由运行结果证实的缺陷、代码定位到的问题、尚未核实的推测风险和个人偏好分开；不得把个人风格偏好或未验证推测标为 [P0]/[P1] 阻塞项。
+12. 如果审查范围包含新增或修改的测试，检查它是否覆盖用户或调用方能看到的可观察行为，而不是只锁死措辞、文件清单或私有实现。
 
 ## 不可信用户输入（Untrusted User Input）
 
@@ -479,15 +568,17 @@ review 新增或修改的错误处理时，默认采用 fail-fast 行为。
 ## 输出格式
 
 以清晰、结构化的格式给出 findings：
-1. 列出每个 finding，包含优先级标签、文件位置和说明。
-2. findings 必须引用与实际 diff 重叠的位置 —— 不要标记既有代码。
+1. 列出每个 finding，包含优先级标签、核实深度标签（\`[已运行证实]\`、\`[代码定位]\` 或 \`[未验证推测]\`）、文件位置和说明。只看代码无法确认时，先运行最相关的已有检查或最小只读复现；未运行的检查明确标为未验证。
+${locationRule}
 3. 行引用尽量短（避免超过 5-10 行的范围；选取最合适的子范围）。
-4. 给出 overall verdict："correct"（无阻塞问题）或 "needs attention"（存在阻塞问题）。
-5. 忽略琐碎的 style 问题，除非它们妨碍理解或违反有文档记录的标准。
-6. 不要生成完整的 PR 修复 —— 只标记问题，可选地给出简短的 suggestion 块。
-7. 以必需的 "Human Reviewer Callouts (Non-Blocking)" 一节结尾，并包含所有适用的 bold 提示（不要 yes/no）。
+4. 仅当改动逻辑复杂或影响面广时，简明列出决定其是否安全的 1 至 2 个关键事实，并说明核实到了哪一步（仅代码推演、定位到上下游具体行，或已运行脚本／测试验证）；简单文案或局部小改不强制填写。
+5. 单独一行输出可解析的结论：\`Overall Verdict: correct\`（无阻塞问题）或 \`Overall Verdict: needs attention\`（存在阻塞问题）。
+6. 忽略琐碎的 style 问题，除非它们妨碍理解或违反有文档记录的标准。
+7. 不要生成完整的 PR 修复 —— 只标记问题，可选地给出简短的 suggestion 块。
+8. 以必需的 "Human Reviewer Callouts (Non-Blocking)" 一节结尾，并包含所有适用的 bold 提示（不要 yes/no）。
 
 输出作者知道后会修复的所有 findings。如果没有符合条件的问题，明确说明代码看起来没问题。不要停在第一个 finding - 列出每一个符合条件的问题。然后追加必需的 non-blocking 提示一节。`;
+}
 
 async function loadProjectReviewGuidelines(cwd: string): Promise<string | null> {
 	let currentDir = path.resolve(cwd);
@@ -1387,7 +1478,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		const projectGuidelines = await loadProjectReviewGuidelines(ctx.cwd);
 
 		// 将 review rubric 与具体 prompt 组合
-		let fullPrompt = `${REVIEW_RUBRIC}\n\n---\n\n请围绕以下重点执行 code review：\n\n${prompt}`;
+		let fullPrompt = `${buildReviewRubric(target)}\n\n---\n\n请围绕以下重点执行 code review：\n\n${prompt}`;
 
 		if (reviewCustomInstructions) {
 			fullPrompt += `\n\n共享的自定义 review 说明（应用于所有 review）：\n\n${reviewCustomInstructions}`;
@@ -1642,7 +1733,16 @@ export default function reviewExtension(pi: ExtensionAPI) {
 					return;
 				}
 
-				if (!hasBlockingReviewFindings(reviewSnapshot.text)) {
+				const reviewOutcome = classifyReviewOutcome(reviewSnapshot.text);
+				if (reviewOutcome === "invalid") {
+					ctx.ui.notify(
+						"Loop fixing stopped: review output lacked a valid verdict or had contradictory findings; preserving current state for inspection.",
+						"warning",
+					);
+					return;
+				}
+
+				if (reviewOutcome === "passed") {
 					const finalized = await executeEndReviewAction(ctx, "returnAndSummarize", {
 						showSummaryLoader: true,
 						notifySuccess: false,
@@ -1830,12 +1930,15 @@ export default function reviewExtension(pi: ExtensionAPI) {
 ## Findings
 对每个 finding，包含：
 - 优先级标签（[P0]..[P3]）和简短标题
+- 核实深度（\`[已运行证实]\` / \`[代码定位]\` / \`[未验证推测]\`）及对应命令或依据
 - 文件位置（\`path/to/file.ext:line\`）
 - 为什么重要（简短）
 - 应该改什么（简短、可操作）
 
+若审查提到了关键安全前提或未运行的检查，在 Findings 末尾简短保留，不丢弃核实深度信息。
+
 ## Fix Queue
-1. 有序的实施清单（最高优先级在前）
+1. 有序的实施清单（先列已证实或已定位的阻塞项，最高优先级在前；需要先行核实的推测项明确标出“先核实再改”）
 
 ## Constraints & Preferences
 - review 期间提到的任何 constraints 或 preferences
@@ -1860,7 +1963,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 说明：
 1. 把 summary 的 Findings/Fix Queue 当作清单。
-2. 按优先级修复：P0、P1，然后 P2（P3 如果快速且安全也一并处理）。
+2. 按优先级修复：P0、P1，然后 P2（P3 如果快速且安全也一并处理）。保留证据等级区分：对标为 \`[未验证推测]\` 的条目，先核对代码或做最小复现，确认成立后再修改，避免按未证实假设盲改。
 3. 如果某个 finding 无效/已修复/当前无法处理，简要说明原因并继续。
 4. 把 "Human Reviewer Callouts (Non-Blocking)" 仅当作提示信息；除非另有明确 finding，否则不要把它们转成修复任务。
 5. 遵循 fail-fast 错误处理：不要添加本地 catch/fallback 恢复，除非该 scope 是明确可安全转换失败的边界。

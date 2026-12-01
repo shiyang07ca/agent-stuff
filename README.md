@@ -2,7 +2,7 @@
 
 个人 Agent 配置的统一维护仓库。通用指令、技能、Pi 扩展和 Pi 配置在这里修改，通过 Git 分发到各台 Mac；认证、会话、缓存和进程状态留在本机。
 
-默认模型是 `sub2api/gpt-6.1-sol`，Sub2API 使用本地示例地址 `http://127.0.0.1:8080/v1`；实际地址可通过下文的本机配置覆盖。Pi 开发验证依赖由 `pi/package.json` 和 lockfile 固定，不要求各台 Mac 的宿主 Pi 版本一致。
+默认模型在 `config/pi/settings.json` 中配置，Sub2API 使用本地示例地址 `http://127.0.0.1:8080/v1`；实际地址可通过下文的本机配置覆盖。Pi 开发验证依赖由 `pi/package.json` 和 lockfile 固定，不要求各台 Mac 的宿主 Pi 版本一致。
 
 ## 修改哪里
 

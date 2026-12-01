@@ -395,7 +395,7 @@ Goal 状态：${goal.status}
 Token budget：${goal.tokenBudget === undefined ? "无" : goal.tokenBudget}
 剩余 tokens：${goal.tokenBudget === undefined ? "无上限" : Math.max(0, goal.tokenBudget - goal.tokensUsed)}
 
-若 goal 已达成且没有剩余必要工作，调用 update_goal 并将 status 设为 "complete"。不要仅因为你要停止或 budget 即将耗尽就把它标记为 complete。若实质性进展需要用户输入或外部状态变化，调用 update_goal 并将 status 设为 "blocked"，以便停止自动继续。`;
+调用 update_goal 并将 status 设为 "complete" 前，先对照原始 objective 逐项核对当前实际状态与可观察证据，不把未验证或间接迹象当作完成；确认所有必要工作均已完成后再标记 "complete"。不要仅因为你要停止或 budget 即将耗尽就把它标记为 complete。若实质性进展需要用户输入或外部状态变化，调用 update_goal 并将 status 设为 "blocked"，以便停止自动继续。`;
 }
 
 function budgetLimitMessage(goal: Goal): string {

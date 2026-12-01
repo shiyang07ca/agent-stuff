@@ -5,11 +5,12 @@
 ## 怎样选择
 
 - 要求清楚、需要直接修改时使用 `implementation`。
+- 创建 Git 提交前使用 `commit`。
 - 用户明确要求先写失败测试时，用 `tdd` 代替普通实现流程；它不是 `implementation` 之后的固定步骤。
 - 已经出现报错、错误行为或变慢时使用 `debugging`。
 - 只有不同理解会改变结果时才使用 `discovery`。
 - 已有改动基本工作，用户明确要求检查过度构建或进行消融实验时使用 `simplify`；它不替代一般代码审查或架构评估。
-- `spec`、`task-breakdown`、`review`、`simplify`、`architecture`、`prototype`、`conflicts` 和 `handoff` 只在用户点名时使用。
+- `spec`、`task-breakdown`、`review`、`simplify`、`architecture`、`prototype`、`conflicts`、`handoff` 和 `correct` 只在用户点名时使用。
 - `project-init` 只在用户要求创建、整理或检查项目级 Agent 说明时使用，按需配置任务记录与领域文档入口，并迁移已确认的旧格式；`triage` 只整理已有任务。
 
 这些 Skill 不是一条必须走完的流程。单个清楚的小改动通常只需要 `implementation`。
@@ -33,8 +34,10 @@
 | `conflicts` | explicit | 看懂并解决 Git 冲突 |
 | `triage` | implicit | 判断任务信息、阻塞和下一步 |
 | `handoff` | explicit | 写清当前进度，让下一次工作可以继续 |
+| `commit` | implicit | 按约定格式整理并创建 Git 提交 |
+| `correct` | explicit | 用代码结构、自动检查或测试消除反复出现的 Agent 错误 |
 
-`implicit` 和 `explicit` 是配置中的固定值。前者允许 Codex 根据 Skill 描述自动选择，后者只在用户点名时使用。
+`implicit` 和 `explicit` 是配置中的固定值。前者允许模型根据 Skill 描述自动选择，后者只在用户点名时使用。启用清单与调用方式以 `config/agent-control.toml` 和 `make list-skills` 为准。
 
 ## 文件分工
 

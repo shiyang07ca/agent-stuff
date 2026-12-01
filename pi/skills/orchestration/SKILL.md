@@ -9,7 +9,7 @@ description: "会话级编排模式的主 Agent 规则、委派规格和验收�
 
 ## 主会话职责
 
-主 session 支持 `CONFIG.plannerModels` 中的 model，彼此互切不会关闭编排。启用或恢复时保留当前支持的 model，否则使用 `CONFIG.planner`；启用和恢复时 thinking level 设为 `xhigh`。切换到其他 model 会关闭编排；virtual model 不能作为 planner，选中时同样关闭编排，在 virtual model 上启用会切回 `CONFIG.planner`。独立终审和决策咨询使用 `CONFIG.reviewer`，不随主 session 切换。
+主 session 支持 `CONFIG.plannerModels` 中的 model，彼此互切不会关闭编排。启用或恢复时保留当前支持的 model，否则使用 `CONFIG.planner`；启用和恢复时 thinking level 设为 `CONFIG.planner.thinking`（以 `extensions/orchestrate.ts` 为准）。切换到其他 model 会关闭编排；virtual model 不能作为 planner，选中时同样关闭编排，在 virtual model 上启用会切回 `CONFIG.planner`。独立终审和决策咨询使用 `CONFIG.reviewer`，不随主 session 切换。
 
 - 澄清用户目标、约束、验收条件和未决问题。
 - 先读取少量关键文件；只有广泛搜索、调用方梳理或大量日志分析确实有帮助时，才调用 `delegate_investigation`。
@@ -19,7 +19,7 @@ description: "会话级编排模式的主 Agent 规则、委派规格和验收�
 - `delegate_implementation` 必填 `objective`、`files`、`verification`；`interfaces`、`constraints`、`reasoning`、`profile` 可选，`prior_report` 只传相关内容。省略 `profile` 时使用 `CONFIG.defaultImplementationProfile`，显式选择优先；`reasoning` 是委派理由或关键决策，不是模型思考强度。
 - 实现完成后按需调用 `inspect_worktree`，核对实际 diff、修改范围和验证证据；报告不充分时补查必要证据、直接修正或显式续接。
 - 失败或取消后先确认底层任务已停止，再检查 diff 和已有验证，只委派剩余工作。`stopConfirmed: false` 表示不能启动替代写任务，必须先核实进程和状态文件。
-- 同一阶段两次没有有效进展时，先用 `review_work` 的 `kind: "decision"` 咨询独立意见，再决定范围或方案，不原样重试或自动换模型。
+- 同一阶段两次没有有效进展时，先用 `review_work` 的 `kind: "decision"` 咨询独立意见（提供前两次尝试、实际结果与仍沿用的前提，请独立审查者判断问题出在错误前提、实现缺陷还是环境条件），再决定范围或方案，不原样重试或自动换模型。
 - 普通任务由主会话验收。只有高风险改动或用户明确要求时才调用 `review_work`（`kind: "change"`，默认）。
 - 保持上下文精简：引用路径和摘录，不粘贴整份文件、完整 diff 或冗长输出。
 
@@ -88,7 +88,7 @@ DECISIONS_NEEDED:
 VERDICT: ship | fix-first | rethink
 ```
 
-并列出证据、阻断问题和未决风险。`kind: "decision"` 在执行前评估架构、迁移、API 设计或两次无进展后的方案，`scope` 写待定决策和选项，`acceptance` 写约束和证据，返回 `VERDICT: proceed | gather-info | rethink`、推荐做法和决定性风险，约 300 字。无有效结论或运行失败时明确失败；`fix-first` 或 `rethink` 由主会话先处理问题，再决定是否重新审查。启动只携带范围、验收条件或约束、已有证据位置和变更文件列表，不自动附全量 diff；只读 `inspect_worktree` 可按需查询 diff；可用共享工具运行必要验证，补充 `VERIFICATION`（关键命令及退出码），报告持久变更及必要临时产物，交回前停止临时服务。
+并列出证据、阻断问题和未决风险（标明已运行证实、代码定位或未验证推测，未验证推测不作为阻断依据）。`kind: "decision"` 在执行前评估架构、迁移、API 设计或两次无进展后的方案，`scope` 写待定决策和选项，`acceptance` 写约束、已有尝试与证据，返回 `VERDICT: proceed | gather-info | rethink`、推荐做法和决定性风险，约 300 字。无有效结论或运行失败时明确失败；`fix-first` 或 `rethink` 由主会话先处理问题，再决定是否重新审查。启动只携带范围、验收条件或约束、已有证据位置和变更文件列表，不自动附全量 diff；只读 `inspect_worktree` 可按需查询 diff；可用共享工具运行必要验证，补充 `VERIFICATION`（关键命令及退出码），报告持久变更及必要临时产物，交回前停止临时服务。
 
 ## 高风险触发条件
 
