@@ -149,6 +149,42 @@ function parseMarkdownHeading(line: string): { level: number; title: string } | 
 	};
 }
 
+const REVIEW_SECTION_BOUNDARY_RE =
+	/^(review scope|findings|verdict|overall verdict|fix queue|constraints(?:\s*&\s*preferences)?|human reviewer callouts)\b:?/i;
+
+function blankFencedCodeLines(lines: string[]): string[] {
+	const result: string[] = [];
+	let activeFence: { char: "`" | "~"; length: number } | null = null;
+
+	for (const line of lines) {
+		if (!activeFence) {
+			const openMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+			if (openMatch && (openMatch[1][0] === "~" || !openMatch[2].includes("`"))) {
+				activeFence = {
+					char: openMatch[1][0] as "`" | "~",
+					length: openMatch[1].length,
+				};
+				result.push("");
+				continue;
+			}
+			result.push(line);
+			continue;
+		}
+
+		const closeMatch = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+		if (
+			closeMatch &&
+			closeMatch[1][0] === activeFence.char &&
+			closeMatch[1].length >= activeFence.length
+		) {
+			activeFence = null;
+		}
+		result.push("");
+	}
+
+	return result;
+}
+
 function getFindingsSectionBounds(lines: string[]): { start: number; end: number } | null {
 	let start = -1;
 	let findingsHeadingLevel: number | null = null;
@@ -177,7 +213,11 @@ function getFindingsSectionBounds(lines: string[]): { start: number; end: number
 		const heading = parseMarkdownHeading(line);
 		if (heading) {
 			const normalizedTitle = heading.title.replace(/[*_`]/g, "").trim();
-			if (/^(review scope|verdict|overall verdict|fix queue|constraints(?:\s*&\s*preferences)?)\b:?/i.test(normalizedTitle)) {
+			if (
+				/^(review scope|verdict|overall verdict|fix queue|constraints(?:\s*&\s*preferences)?|human reviewer callouts)\b:?/i.test(
+					normalizedTitle,
+				)
+			) {
 				end = i;
 				break;
 			}
@@ -192,7 +232,11 @@ function getFindingsSectionBounds(lines: string[]): { start: number; end: number
 			}
 		}
 
-		if (/^\s*(review scope|verdict|overall verdict|fix queue|constraints(?:\s*&\s*preferences)?)\b:?/i.test(line)) {
+		if (
+			/^\s*(review scope|verdict|overall verdict|fix queue|constraints(?:\s*&\s*preferences)?|human reviewer callouts)\b:?/i.test(
+				line,
+			)
+		) {
 			end = i;
 			break;
 		}
@@ -239,8 +283,12 @@ function normalizeVerdictValue(value: string): string {
 		.trim()
 		.replace(/^[-*+]\s*/, "")
 		.replace(/[*_`]/g, "")
-		.replace(/^['"`“”]+|['"`“”]+$/g, "")
+		.replace(/^(?:overall\s+)?verdict\s*[:：]\s*/i, "")
 		.trim()
+		.replace(/^['"`“”]+|['"`“”]+$/g, "")
+		.replace(/[.。]+$/, "")
+		.trim()
+		.replace(/\s+/g, " ")
 		.toLowerCase();
 }
 
@@ -248,31 +296,22 @@ type ParsedVerdict = "correct" | "needs_attention" | "ambiguous";
 
 export type ReviewOutcome = "passed" | "blocking" | "invalid";
 
-function classifyVerdictValue(value: string): ParsedVerdict | null {
+function parseExactVerdictToken(value: string): "correct" | "needs_attention" | null {
 	const normalized = normalizeVerdictValue(value);
-	if (!normalized) {
-		return null;
-	}
-
-	const hasNeedsAttention =
-		normalized.includes("needs attention") && !/\bnot\s+needs\s+attention\b/.test(normalized);
-	const hasCorrect =
-		/\bcorrect\b/.test(normalized) &&
-		!/\bnot\s+correct\b/.test(normalized) &&
-		!/\bincorrect\b/.test(normalized);
-
-	// 拒绝像 "correct or needs attention" 这样的 rubric/选项措辞，
-	// 但保留可能包含无关 "or" 的合法 verdict 文本。
-	if (hasNeedsAttention && hasCorrect) {
-		return "ambiguous";
-	}
-	if (hasNeedsAttention) {
-		return "needs_attention";
-	}
-	if (hasCorrect) {
+	if (normalized === "correct") {
 		return "correct";
 	}
+	if (normalized === "needs attention") {
+		return "needs_attention";
+	}
 	return null;
+}
+
+function classifyExplicitVerdictValue(value: string): ParsedVerdict | null {
+	if (!normalizeVerdictValue(value)) {
+		return null;
+	}
+	return parseExactVerdictToken(value) ?? "ambiguous";
 }
 
 function mergeParsedVerdict(
@@ -285,39 +324,21 @@ function mergeParsedVerdict(
 	return next;
 }
 
-function parseReviewVerdict(messageText: string): ParsedVerdict | null {
-	const lines = messageText.split(/\r?\n/);
+const INLINE_VERDICT_RE =
+	/^\s*(?:[-*+]\s*)?(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]\s*(?:\*\*|__)?\s*(\S.*)$/i;
+
+function parseReviewVerdict(lines: string[]): ParsedVerdict | null {
 	let verdict: ParsedVerdict | null = null;
 
-	let inCodeFence = false;
 	for (const line of lines) {
-		if (/^\s*```/.test(line)) {
-			inCodeFence = !inCodeFence;
-			continue;
-		}
-		if (inCodeFence) {
-			continue;
-		}
-
-		const inlineMatch = line.match(
-			/^\s*(?:[-*+]\s*)?(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]\s*(?:\*\*|__)?\s*(.+)$/i,
-		);
+		const inlineMatch = line.match(INLINE_VERDICT_RE);
 		if (inlineMatch) {
-			verdict = mergeParsedVerdict(verdict, classifyVerdictValue(inlineMatch[1]));
+			verdict = mergeParsedVerdict(verdict, classifyExplicitVerdictValue(inlineMatch[1]));
 		}
 	}
 
-	inCodeFence = false;
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
-		if (/^\s*```/.test(line)) {
-			inCodeFence = !inCodeFence;
-			continue;
-		}
-		if (inCodeFence) {
-			continue;
-		}
-
 		const heading = parseMarkdownHeading(line);
 		let verdictLevel: number | null = null;
 		if (heading) {
@@ -326,32 +347,20 @@ function parseReviewVerdict(messageText: string): ParsedVerdict | null {
 				continue;
 			}
 			verdictLevel = heading.level;
-		} else if (!/^\s*(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]?\s*$/i.test(line)) {
+		} else if (!/^\s*(?:\*\*|__)?(?:overall\s+)?verdict(?:\*\*|__)?\s*[:：]?(?:\*\*|__)?\s*$/i.test(line)) {
 			continue;
 		}
 
-		let inBlockFence = false;
+		let sawFirstVerdictLine = false;
 		for (let j = i + 1; j < lines.length; j++) {
 			const verdictLine = lines[j];
-			if (/^\s*```/.test(verdictLine)) {
-				inBlockFence = !inBlockFence;
-				continue;
-			}
-			if (inBlockFence) {
-				continue;
-			}
-
 			const nextHeading = parseMarkdownHeading(verdictLine);
 			if (nextHeading) {
 				const normalizedNextHeading = nextHeading.title.replace(/[*_`]/g, "").trim();
 				if (verdictLevel === null || nextHeading.level <= verdictLevel) {
 					break;
 				}
-				if (
-					/^(review scope|findings|fix queue|constraints(?:\s*&\s*preferences)?|human reviewer callouts)\b:?/i.test(
-						normalizedNextHeading,
-					)
-				) {
+				if (REVIEW_SECTION_BOUNDARY_RE.test(normalizedNextHeading)) {
 					break;
 				}
 			}
@@ -361,10 +370,27 @@ function parseReviewVerdict(messageText: string): ParsedVerdict | null {
 				continue;
 			}
 
-			const parsed = classifyVerdictValue(trimmed);
-			if (parsed) {
-				verdict = mergeParsedVerdict(verdict, parsed);
+			const normalizedPlain = trimmed.replace(/[*_`]/g, "").trim();
+			if (!nextHeading && REVIEW_SECTION_BOUNDARY_RE.test(normalizedPlain) && !INLINE_VERDICT_RE.test(trimmed)) {
+				break;
 			}
+
+			if (!sawFirstVerdictLine) {
+				sawFirstVerdictLine = true;
+				verdict = mergeParsedVerdict(verdict, classifyExplicitVerdictValue(trimmed));
+				continue;
+			}
+
+			const extraVerdict = INLINE_VERDICT_RE.test(trimmed)
+				? classifyExplicitVerdictValue(trimmed)
+				: parseExactVerdictToken(trimmed);
+			if (extraVerdict) {
+				verdict = mergeParsedVerdict(verdict, extraVerdict);
+			}
+		}
+
+		if (!sawFirstVerdictLine) {
+			verdict = mergeParsedVerdict(verdict, "ambiguous");
 		}
 	}
 
@@ -376,22 +402,13 @@ export function classifyReviewOutcome(messageText: string): ReviewOutcome {
 		return "invalid";
 	}
 
-	const lines = messageText.split(/\r?\n/);
+	const lines = blankFencedCodeLines(messageText.split(/\r?\n/));
 	const bounds = getFindingsSectionBounds(lines);
 	const candidateLines = bounds ? lines.slice(bounds.start, bounds.end) : lines;
 
-	let inCodeFence = false;
 	let hasBlockingTag = false;
 	let hasLowPriorityTag = false;
 	for (const line of candidateLines) {
-		if (/^\s*```/.test(line)) {
-			inCodeFence = !inCodeFence;
-			continue;
-		}
-		if (inCodeFence) {
-			continue;
-		}
-
 		if (!isLikelyFindingLine(line)) {
 			continue;
 		}
@@ -403,7 +420,7 @@ export function classifyReviewOutcome(messageText: string): ReviewOutcome {
 		}
 	}
 
-	const verdict = parseReviewVerdict(messageText);
+	const verdict = parseReviewVerdict(lines);
 	if (verdict === "ambiguous") {
 		return "invalid";
 	}
@@ -490,10 +507,10 @@ ${scopeRule}
 6. 不依赖关于代码库或作者意图的未明说假设。
 7. 对代码其他部分有可证明的影响 —— 仅猜测某处变更可能影响另一部分是不够的，你必须指出可证明受影响的那些部分。
 8. 明显不是作者有意为之的变更。
-9. 对不可信的用户输入要格外小心，并遵循下面针对该场景的具体指南。
-10. 除非有明确的边界级理由，把静默的本地错误恢复（尤其是 parsing/IO/network fallback）视为高信号的 review 候选。
-11. 把已由运行结果证实的缺陷、代码定位到的问题、尚未核实的推测风险和个人偏好分开；不得把个人风格偏好或未验证推测标为 [P0]/[P1] 阻塞项。
-12. 如果审查范围包含新增或修改的测试，检查它是否覆盖用户或调用方能看到的可观察行为，而不是只锁死措辞、文件清单或私有实现。
+	9. 对不可信的用户输入要格外小心，并遵循下面针对该场景的具体指南。
+	10. 除非有明确的边界级理由，把静默的本地错误恢复（尤其是 parsing/IO/network fallback）视为高信号的 review 候选。
+	11. 把已由运行结果证实的缺陷、代码定位到的问题、尚未核实的推测风险和个人偏好分开；不得把个人风格偏好或未验证推测标为 [P0]-[P2] 阻塞项（确需保留时仅标为 [P3]）。
+	12. 如果审查范围包含新增或修改的测试，检查它是否覆盖用户或调用方能看到的可观察行为，而不是只锁死措辞、文件清单或私有实现。
 
 ## 不可信用户输入（Untrusted User Input）
 
@@ -571,9 +588,9 @@ review 新增或修改的错误处理时，默认采用 fail-fast 行为。
 1. 列出每个 finding，包含优先级标签、核实深度标签（\`[已运行证实]\`、\`[代码定位]\` 或 \`[未验证推测]\`）、文件位置和说明。只看代码无法确认时，先运行最相关的已有检查或最小只读复现；未运行的检查明确标为未验证。
 ${locationRule}
 3. 行引用尽量短（避免超过 5-10 行的范围；选取最合适的子范围）。
-4. 仅当改动逻辑复杂或影响面广时，简明列出决定其是否安全的 1 至 2 个关键事实，并说明核实到了哪一步（仅代码推演、定位到上下游具体行，或已运行脚本／测试验证）；简单文案或局部小改不强制填写。
-5. 单独一行输出可解析的结论：\`Overall Verdict: correct\`（无阻塞问题）或 \`Overall Verdict: needs attention\`（存在阻塞问题）。
-6. 忽略琐碎的 style 问题，除非它们妨碍理解或违反有文档记录的标准。
+	4. 仅当改动逻辑复杂或影响面广时，简明列出决定其是否安全的 1 至 2 个关键事实，并说明核实到了哪一步（仅代码推演、定位到上下游具体行，或已运行脚本／测试验证）；简单文案或局部小改不强制填写。
+	5. 单独一行输出可解析的结论（该行不要附加额外说明）：\`Overall Verdict: correct\`（无阻塞问题）或 \`Overall Verdict: needs attention\`（存在阻塞问题）。
+	6. 忽略琐碎的 style 问题，除非它们妨碍理解或违反有文档记录的标准。
 7. 不要生成完整的 PR 修复 —— 只标记问题，可选地给出简短的 suggestion 块。
 8. 以必需的 "Human Reviewer Callouts (Non-Blocking)" 一节结尾，并包含所有适用的 bold 提示（不要 yes/no）。
 
