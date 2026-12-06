@@ -388,8 +388,12 @@ class AuthoritativeStateTests(unittest.TestCase):
             for invocation in ("implicit", "explicit")
         }
 
-        self.assertEqual(len(skills), 50)
-        self.assertEqual(invocation_counts, {"implicit": 20, "explicit": 30})
+        self.assertEqual(len(skills), 51)
+        self.assertEqual(invocation_counts, {"implicit": 21, "explicit": 30})
+        self.assertIn(
+            {"source": "custom-skills/frontend-design", "invocation": "implicit"},
+            skills,
+        )
         self.assertIn(
             {"source": "custom-skills/teach", "invocation": "explicit"},
             skills,
@@ -488,7 +492,7 @@ class AuthoritativeStateTests(unittest.TestCase):
                     for skill in skills
                 ).encode()
             ).hexdigest(),
-            "1ac017b8ce24ef7f751031b1f2baa1d557db1a9a14c3f0f6f0aaf45c0867d6c3",
+            "b3be911e51a7fe58eac8d9cffcec97496e8c49abc89f3fbd16e0a08aedde939d",
         )
 
     def test_agent_reach_selection_uses_the_upstream_chinese_skill(self) -> None:

@@ -74,6 +74,10 @@ source = "custom-skills/web-browser"
 invocation = "implicit"
 
 [[skills]]
+source = "custom-skills/frontend-design"
+invocation = "implicit"
+
+[[skills]]
 source = "custom-skills/anki-card-maker"
 invocation = "explicit"
 
