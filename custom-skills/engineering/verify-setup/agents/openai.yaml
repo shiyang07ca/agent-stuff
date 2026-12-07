@@ -1,0 +1,5 @@
+interface:
+  display_name: "verify-setup"
+  short_description: "为业务仓库创建或巡检项目级验证技能"
+policy:
+  allow_implicit_invocation: false

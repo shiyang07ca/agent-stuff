@@ -10,8 +10,15 @@
 - 已经出现报错、错误行为或变慢时使用 `debugging`。
 - 只有不同理解会改变结果时才使用 `discovery`。
 - 已有改动基本工作，用户明确要求检查过度构建或进行消融实验时使用 `simplify`；它不替代一般代码审查或架构评估。
-- `spec`、`task-breakdown`、`review`、`simplify`、`architecture`、`prototype`、`conflicts`、`handoff` 和 `correct` 只在用户点名时使用。
+- `spec`、`task-breakdown`、`review`、`simplify`、`architecture`、`prototype`、`conflicts`、`handoff`、`correct` 和 `verify-setup` 只在用户点名时使用。
 - `project-init` 只在用户要求创建、整理或检查项目级 Agent 说明时使用，按需配置任务记录与领域文档入口，并迁移已确认的旧格式；`triage` 只整理已有任务。
+- `verify-setup` 只在用户要求为业务仓库创建、整理或巡检项目级验证技能（`.agents/skills/verify-<app>/`）时使用；巡检模式只修验证技能，不改业务代码。
+
+### 常见易混场景区分
+
+- 需求模糊或业务术语有歧义 → `discovery`（Pi 下需要查外部专业术语或把任务问深时，用 `pi/commands/` 中的只读命令 `/reframe` 或 `/sharpen`）。
+- 新仓库缺基础说明 → `project-init`；仓库缺可运行验证方法或已有验证技能漂移 → 点名 `verify-setup`。
+- 单次会话踩坑想回顾并提议修订规则或技能 → Pi 下的只读命令 `/reflect`；Agent 在同一仓库反复犯同类错（出现两次以上）→ 点名 `correct`（下沉为代码结构、类型、检查或行为测试）。
 
 这些 Skill 不是一条必须走完的流程。单个清楚的小改动通常只需要 `implementation`。
 
@@ -36,6 +43,7 @@
 | `handoff` | explicit | 写清当前进度，让下一次工作可以继续 |
 | `commit` | implicit | 按约定格式整理并创建 Git 提交 |
 | `correct` | explicit | 用代码结构、自动检查或测试消除反复出现的 Agent 错误 |
+| `verify-setup` | explicit | 为业务仓库创建或巡检项目级验证技能 |
 
 `implicit` 和 `explicit` 是配置中的固定值。前者允许模型根据 Skill 描述自动选择，后者只在用户点名时使用。启用清单与调用方式以 `config/agent-control.toml` 和 `make list-skills` 为准。
 

@@ -160,6 +160,10 @@ source = "custom-skills/engineering/correct"
 invocation = "explicit"
 
 [[skills]]
+source = "custom-skills/engineering/verify-setup"
+invocation = "explicit"
+
+[[skills]]
 source = "vendors/baoyu-skills/skills/baoyu-article-illustrator"
 invocation = "explicit"
 
