@@ -32,6 +32,6 @@
   "defaultThinkingLevel": "medium",
   "defaultProjectTrust": "ask",
   "packages": [
-    "npm:@estebanforge/pi-antigravity-bridge@1.15.0"
+    "npm:@estebanforge/pi-antigravity-bridge@1.21.2"
   ]
 }
