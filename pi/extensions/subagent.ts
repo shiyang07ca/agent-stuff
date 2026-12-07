@@ -32,7 +32,17 @@ import {
 	type ThinkingLevel,
 } from "./orchestration/protocol.ts";
 import { registerInspectWorktree } from "./orchestration/worktree.ts";
-import { ProcessTracker, SerialQueue, parseChildResult, processSnapshot, readProcessGroups, type ProcessIdentity, type RunStatus } from "./orchestration/lifecycle.ts";
+import {
+	ProcessSnapshotError,
+	ProcessTracker,
+	SerialQueue,
+	parseChildResult,
+	processSnapshot,
+	readProcessGroups,
+	snapshotWithRetry,
+	type ProcessIdentity,
+	type RunStatus,
+} from "./orchestration/lifecycle.ts";
 
 const ATTACH_FLAG = "attach-subagent";
 const CHILD_ENV = "PI_TMUX_SUBAGENT_CHILD";
@@ -793,10 +803,10 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 		updateTmuxCommands(spec);
 		const queuedAt = Date.now();
 		const statePath = path.join(runDir, "state.json");
-		let tracker: ProcessTracker | undefined;
-		let tmuxCreateAttempted = false;
-		let tmuxCreationUncertain = false;
-		let panePid: number | undefined;
+			let tracker: ProcessTracker | undefined;
+			let tmuxCreateAttempted = false;
+			let tmuxCreationUncertain = false;
+			let panePid: number | undefined;
 		let details = detailsFor(spec, "queued", { queuedAt, statePath, resultPath, stopConfirmed: true });
 		await mkdir(runDir, { recursive: true, mode: 0o700 });
 		const save = async (status: RunStatus, extra: Partial<RunDetails> = {}) => {
@@ -898,7 +908,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 						panePid = undefined;
 						throw new Error("tmux returned an invalid pane PID.");
 					}
-					const root = (await processSnapshot()).find((row) => row.pid === panePid);
+					const root = (await snapshotWithRetry(processSnapshot)).find((row) => row.pid === panePid);
 					if (!root) throw new Error("Could not identify tmux child process.");
 					tracker = new ProcessTracker(root, undefined, undefined, () => readProcessGroups(runDir));
 					await save("running");
@@ -917,6 +927,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 
 					let lastPane = "";
 					let lastProgressAt = 0;
+					let consecutiveRefreshErrors = 0;
 					let childResult: ChildResult | undefined;
 					while (!childResult) {
 						if (signal?.aborted) throw new Error("Subagent was aborted.");
@@ -928,7 +939,14 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 							if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 							// 子进程结算时会原子创建结果文件。
 						}
-						await tracker.refresh();
+						try {
+							await tracker.refresh();
+							consecutiveRefreshErrors = 0;
+						} catch (refreshError) {
+							if (!(refreshError instanceof ProcessSnapshotError)) throw refreshError;
+							consecutiveRefreshErrors += 1;
+							if (consecutiveRefreshErrors >= 3) throw refreshError;
+						}
 						if (Date.now() - lastProgressAt >= 5_000) {
 							let activity: Partial<RunDetails> = {};
 							try {
@@ -1035,7 +1053,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 						}
 						if (!tracker && panePid !== undefined && !stopError) {
 							try {
-								const root = (await processSnapshot()).find((row) => row.pid === panePid && !row.state.startsWith("Z"));
+								const root = (await snapshotWithRetry(processSnapshot)).find((row) => row.pid === panePid && !row.state.startsWith("Z"));
 								if (root) await new ProcessTracker(root, undefined, undefined, () => readProcessGroups(runDir)).stop();
 							} catch (paneError) { stopError = paneError; }
 						}
@@ -1127,6 +1145,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 		promptSnippet: "在一个可观察、由 tmux 支撑的 Pi session 中运行一个委派任务",
 		promptGuidelines: [
 			"每个委派任务使用一次 subagent；subagent 调用会自动串行化，因此优先发起多个简单调用，而不是让一个子进程去编排其他子进程。",
+			"单次 subagent 委派聚焦单一可验证目标（拆分审计与修改、大改动按阶段拆步），避免长耗时单体任务因上游瞬态故障中断后增加核查与恢复成本；中断或失败后先检查 git diff、state.json/result.json 与已有验证，只续接剩余步骤。",
 		],
 		parameters: Type.Object({
 			task: Type.String({ description: "子进程 Pi 的完整任务" }),

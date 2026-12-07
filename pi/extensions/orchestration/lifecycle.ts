@@ -27,6 +27,36 @@ export async function processSnapshot(): Promise<ProcessIdentity[]> {
 	return parseProcesses(stdout);
 }
 
+export class ProcessSnapshotError extends Error {
+	override readonly cause?: unknown;
+	constructor(message: string, cause?: unknown) {
+		super(message);
+		this.name = "ProcessSnapshotError";
+		this.cause = cause;
+	}
+}
+
+export async function snapshotWithRetry(
+	snapshot: () => Promise<ProcessIdentity[]> = processSnapshot,
+	maxAttempts = 3,
+	retryDelayMs = 100,
+): Promise<ProcessIdentity[]> {
+	const attempts = Math.max(1, Math.floor(maxAttempts));
+	let lastError: unknown;
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			return await snapshot();
+		} catch (error) {
+			lastError = error;
+			if (attempt < attempts && retryDelayMs > 0) {
+				await delay(retryDelayMs * attempt);
+			}
+		}
+	}
+	if (lastError instanceof ProcessSnapshotError) throw lastError;
+	throw new ProcessSnapshotError(lastError instanceof Error ? lastError.message : String(lastError), lastError);
+}
+
 function parseProcesses(text: string): ProcessIdentity[] {
 	return text.trim().split("\n").map((line) => {
 		const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/);
@@ -75,11 +105,15 @@ export class ProcessTracker {
 	private send: (pid: number, signal: NodeJS.Signals) => unknown;
 	private groups = new Map<number, ProcessGroup>();
 	private loadGroups: () => Promise<ProcessGroup[]>;
+	private snapshotAttempts: number;
+	private snapshotRetryDelayMs: number;
 	constructor(
 		root: ProcessIdentity,
 		snapshot = processSnapshot,
 		send = (pid: number, signal: NodeJS.Signals): unknown => process.kill(pid, signal),
 		loadGroups: () => Promise<ProcessGroup[]> = async () => [],
+		snapshotAttempts = 3,
+		snapshotRetryDelayMs = 100,
 	) {
 		if (root.pid <= 1 || root.pid === process.pid) throw new Error("Invalid child process PID.");
 		this.known.set(root.pid, root);
@@ -87,6 +121,8 @@ export class ProcessTracker {
 		this.snapshot = snapshot;
 		this.send = send;
 		this.loadGroups = loadGroups;
+		this.snapshotAttempts = snapshotAttempts;
+		this.snapshotRetryDelayMs = snapshotRetryDelayMs;
 	}
 
 	async refresh(): Promise<ProcessIdentity[]> {
@@ -94,7 +130,7 @@ export class ProcessTracker {
 			this.groups.set(group.pid, group);
 			if (!this.known.has(group.pid)) this.known.set(group.pid, group);
 		}
-		const rows = await this.snapshot();
+		const rows = await snapshotWithRetry(this.snapshot, this.snapshotAttempts, this.snapshotRetryDelayMs);
 		const live = rows.filter((row) => {
 			const previous = this.known.get(row.pid);
 			return previous && sameProcess(previous, row) && !row.state.startsWith("Z");

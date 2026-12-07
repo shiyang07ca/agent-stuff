@@ -94,6 +94,29 @@ resolve_uv_python() {
     return 1
 }
 
+# 当 HOME 为空、不是目录或不可写（例如测试环境设为 /dev/null）且未显式指定
+# UV_CACHE_DIR / 可写 XDG_CACHE_HOME 时，通过 mktemp 原子创建 0700 私有临时
+# 缓存目录并在进程退出时清理，避免创建 $HOME/.cache/uv 失败或使用可预测路径。
+temp_uv_cache=""
+if [ -z "${UV_CACHE_DIR:-}" ]; then
+    if [ -z "${XDG_CACHE_HOME:-}" ] || [ ! -d "$XDG_CACHE_HOME" ] || [ ! -w "$XDG_CACHE_HOME" ]; then
+        if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ] || [ ! -w "$HOME" ]; then
+            cache_parent=""
+            if [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]; then
+                cache_parent="${TMPDIR%/}"
+            elif [ -d /tmp ] && [ -w /tmp ]; then
+                cache_parent="/tmp"
+            else
+                echo "Error: Neither HOME nor a writable temporary directory is available for uv cache." >&2
+                exit 1
+            fi
+            temp_uv_cache="$(umask 077 && mktemp -d "${cache_parent}/agent-stuff-uv-cache.XXXXXX")" || exit 1
+            trap 'rm -rf "$temp_uv_cache"' EXIT
+            export UV_CACHE_DIR="$temp_uv_cache"
+        fi
+    fi
+fi
+
 UV_PYTHON="$(resolve_uv_python)"
 if [ -z "$UV_PYTHON" ]; then
     echo "Error: Could not find a Python interpreter outside intercepted-commands." >&2
@@ -101,4 +124,8 @@ if [ -z "$UV_PYTHON" ]; then
 fi
 
 # 通过 uv 分发，并显式指定解释器路径以避免递归。
+if [ -n "$temp_uv_cache" ]; then
+    uv run --python "$UV_PYTHON" python "$@"
+    exit $?
+fi
 exec uv run --python "$UV_PYTHON" python "$@"

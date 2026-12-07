@@ -388,8 +388,8 @@ class AuthoritativeStateTests(unittest.TestCase):
             for invocation in ("implicit", "explicit")
         }
 
-        self.assertEqual(len(skills), 52)
-        self.assertEqual(invocation_counts, {"implicit": 21, "explicit": 31})
+        self.assertEqual(len(skills), 35)
+        self.assertEqual(invocation_counts, {"implicit": 17, "explicit": 18})
         self.assertIn(
             {"source": "custom-skills/frontend-design", "invocation": "implicit"},
             skills,
@@ -435,10 +435,6 @@ class AuthoritativeStateTests(unittest.TestCase):
             [
                 {
                     "source": "vendors/obsidian-skills/skills/obsidian-markdown",
-                    "invocation": "implicit",
-                },
-                {
-                    "source": "vendors/obsidian-skills/skills/obsidian-cli",
                     "invocation": "explicit",
                 },
             ],
@@ -497,7 +493,7 @@ class AuthoritativeStateTests(unittest.TestCase):
                     for skill in skills
                 ).encode()
             ).hexdigest(),
-            "4706e3b3cfecab5efefa056ab6ae064de71ff5e252859b6ec88a2a05e5044dd3",
+            "99c678729348006e04ece831074a67a4f310b39f54906cac8095cbec6bdddf04",
         )
 
     def test_agent_reach_selection_uses_the_upstream_chinese_skill(self) -> None:
@@ -549,6 +545,116 @@ class AuthoritativeStateTests(unittest.TestCase):
         self.assertIn("run: make check", workflow)
         self.assertNotIn("macos-", workflow)
         self.assertNotIn("matrix:", workflow)
+
+    def test_python_shims_use_private_temp_uv_cache_when_home_is_unwritable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            work_tmp = tmp_path / "work-tmp"
+            work_tmp.mkdir()
+            custom_cache = tmp_path / "custom-cache"
+            custom_cache.mkdir()
+            xdg_cache = tmp_path / "xdg-cache"
+            xdg_cache.mkdir()
+
+            # Minimal fake `uv` so the test is hermetic on Linux CI without network/uv.
+            fake_uv = bin_dir / "uv"
+            fake_uv.write_text(
+                "#!/bin/bash\n"
+                "if [ \"$1\" = \"python\" ] && [ \"$2\" = \"find\" ]; then\n"
+                "  exit 1\n"
+                "fi\n"
+                "if [ \"$1\" = \"run\" ] && [ \"$2\" = \"--python\" ]; then\n"
+                "  py=\"$3\"\n"
+                "  shift 4\n"
+                "  exec \"$py\" \"$@\"\n"
+                "fi\n"
+                "exit 2\n"
+            )
+            fake_uv.chmod(0o755)
+
+            base_path = f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+            for shim_name in ("python", "python3"):
+                shim = ROOT / "pi" / "intercepted-commands" / shim_name
+
+                # 1. HOME=/dev/null creates a 0700 private temp UV_CACHE_DIR and cleans it on exit.
+                env = {
+                    "PATH": base_path,
+                    "HOME": "/dev/null",
+                    "TMPDIR": str(work_tmp) + "/",
+                }
+                res = subprocess.run(
+                    [
+                        str(shim),
+                        "-c",
+                        (
+                            "import os, stat, sys; "
+                            "p = os.environ['UV_CACHE_DIR']; "
+                            "st = os.lstat(p); "
+                            "assert stat.S_ISDIR(st.st_mode); "
+                            "assert stat.S_IMODE(st.st_mode) == 0o700; "
+                            "print(p); sys.exit(7)"
+                        ),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 7, res.stdout + res.stderr)
+                created_dir = Path(res.stdout.strip())
+                self.assertEqual(created_dir.parent, work_tmp)
+                self.assertFalse(created_dir.exists(), "temp uv cache must be cleaned up on exit")
+
+                # 2. TMPDIR=/dev/null falls back to /tmp and still cleans up.
+                env_bad_tmp = {
+                    "PATH": base_path,
+                    "HOME": "/dev/null",
+                    "TMPDIR": "/dev/null",
+                }
+                res_bad_tmp = subprocess.run(
+                    [
+                        str(shim),
+                        "-c",
+                        "import os; print(os.environ['UV_CACHE_DIR'])",
+                    ],
+                    env=env_bad_tmp,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_bad_tmp.returncode, 0, res_bad_tmp.stdout + res_bad_tmp.stderr)
+                fallback_dir = Path(res_bad_tmp.stdout.strip())
+                self.assertEqual(fallback_dir.parent, Path("/tmp"))
+                self.assertFalse(fallback_dir.exists(), "fallback /tmp cache must be cleaned up on exit")
+
+                # 3. Explicit UV_CACHE_DIR and writable XDG_CACHE_HOME are respected.
+                res_custom = subprocess.run(
+                    [str(shim), "-c", "import os; print(os.environ.get('UV_CACHE_DIR', ''))"],
+                    env={"PATH": base_path, "HOME": "/dev/null", "UV_CACHE_DIR": str(custom_cache)},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_custom.returncode, 0, res_custom.stdout + res_custom.stderr)
+                self.assertEqual(res_custom.stdout.strip(), str(custom_cache))
+
+                res_xdg = subprocess.run(
+                    [str(shim), "-c", "import os; print(os.environ.get('UV_CACHE_DIR', ''))"],
+                    env={"PATH": base_path, "HOME": "/dev/null", "XDG_CACHE_HOME": str(xdg_cache)},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_xdg.returncode, 0, res_xdg.stdout + res_xdg.stderr)
+                self.assertEqual(res_xdg.stdout.strip(), "")
+
+                # 4. Blocked modules remain rejected.
+                for blocked in (["-m", "pip"], ["-m", "venv"], ["-m", "py_compile"]):
+                    res_blocked = subprocess.run(
+                        [str(shim), *blocked],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(res_blocked.returncode, 1, f"{shim_name} {blocked}")
 
     def test_make_check_is_hermetic_and_excludes_machine_doctor(self) -> None:
         result = subprocess.run(

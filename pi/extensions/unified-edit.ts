@@ -40,6 +40,7 @@ const TOOL_PROMPT_GUIDELINES = [
 	"edit 的每个 payload 必须以 *** Begin Patch 开头、以 *** End Patch 结尾。",
 	"edit patch 中使用 *** Update File:、*** Add File: 或 *** Delete File: section；新增文件内容行前加 +，并在 update hunk 中提供足够的未修改 context。",
 	"一个 edit patch 可以包含多个文件 section。",
+	"edit 匹配失败时先用 read 核对目标文件当前片段再重试，不要凭记忆反复提交旧上下文。",
 ];
 
 const unifiedEditSchema = {
