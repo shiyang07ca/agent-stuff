@@ -14,31 +14,18 @@ import {
 	type ThinkingLevel,
 } from "./orchestration/protocol.ts";
 import { inspectWorktree, registerInspectWorktree, worktreeFingerprint, worktreeText } from "./orchestration/worktree.ts";
+import {
+	DEFAULT_IMPLEMENTER_PROFILE,
+	IMPLEMENTER_MODELS,
+	PLANNER_MODEL,
+	PLANNER_MODELS,
+	REVIEWER_MODEL,
+	type ImplementerProfileName,
+} from "./shared/model-roles.ts";
 
-const IMPLEMENTERS = {
-	// k3: {
-	// 	provider: "kimi-coding",
-	// 	model: "k3-256k",
-	// 	thinking: "max" as ThinkingLevel,
-	// },
-	sol: {
-		provider: "sub2api",
-		model: "gpt-6.2-sol",
-		thinking: "xhigh" as ThinkingLevel,
-	},
-	luna: {
-		provider: "sub2api",
-		model: "gpt-6-luna",
-		thinking: "max" as ThinkingLevel,
-	},
-	deepseek: {
-		provider: "deepseek",
-		model: "deepseek-flash",
-		thinking: "max" as ThinkingLevel,
-	},
-} as const;
+const IMPLEMENTERS = IMPLEMENTER_MODELS;
 
-type ProfileName = keyof typeof IMPLEMENTERS;
+type ProfileName = ImplementerProfileName;
 type DelegateProfile = ProfileName | "reviewer";
 type RoleName = "investigation" | "implementation" | "review";
 type ReviewKind = "change" | "decision";
@@ -46,27 +33,13 @@ type WorktreeChange = "changed" | "unchanged" | "unknown";
 type OrchestrationStatus = "off" | "on" | "draining";
 
 const CONFIG = {
-	defaultImplementationProfile: "sol" satisfies ProfileName,
-	planner: {
-		provider: "sub2api",
-		model: "gpt-6-astra",
-		thinking: "high" as ThinkingLevel,
-		// provider: "4router",
-		// model: "claude-opus-5-5",
-		// thinking: "xhigh" as ThinkingLevel,
-	},
-	// 独立终审和决策咨询；默认与 planner 相同，可改为其他模型家族。
-	reviewer: {
-		provider: "sub2api",
-		model: "gpt-6-astra",
-		thinking: "high" as ThinkingLevel,
-	},
+	defaultImplementationProfile: DEFAULT_IMPLEMENTER_PROFILE,
+	planner: PLANNER_MODEL,
+	reviewer: REVIEWER_MODEL,
 	implementers: IMPLEMENTERS,
-	plannerModels: [
-		{ provider: "4router", model: "claude-opus-5-5" },
-		{ provider: "sub2api", model: "gpt-6-astra" },
-	],
-	tools: ["read", "grep", "find", "ls", "inspect_worktree", "bash", "edit", "write"],
+	plannerModels: PLANNER_MODELS,
+	// 编排子进程继承 Pi 默认工具集与显式加载扩展，仅通过黑名单排除不适合非交互子进程的工具。
+	excludeTools: ["ask_question", "mcp__*"] as const,
 	maxTaskChars: 64_000,
 	maxFileListEntries: 80,
 	maxFileListChars: 8_000,
@@ -76,9 +49,11 @@ const CONFIG = {
 const STATE_TYPE = "orchestrate-mode";
 const WORKTREE_MESSAGE_TYPE = "orchestrate-worktree";
 const WRITE_TOOLS = ["bash", "edit", "write"];
-// 子任务活动期间主会话只放行这些工具和声明 readOnlyHint 的工具。
-const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls", "inspect_worktree"]);
-const ORCHESTRATION_TOOLS = ["delegate_investigation", "delegate_implementation", "continue_implementation", "review_work"];
+// 子任务活动期间主会话只放行这些工具和声明 readOnlyHint 的工具；antigravity 为桥接层仅回放显示的内部工具。
+const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls", "inspect_worktree", "antigravity"]);
+const ORCHESTRATION_ONLY_TOOLS = ["delegate_investigation", "delegate_implementation", "continue_implementation"];
+const ORCHESTRATION_ONLY_TOOL_SET = new Set(ORCHESTRATION_ONLY_TOOLS);
+const ORCHESTRATION_TOOLS = [...ORCHESTRATION_ONLY_TOOLS, "review_work"];
 const ORCHESTRATION_TOOL_SET = new Set(ORCHESTRATION_TOOLS);
 const PLANNER_REQUIRED_TOOLS = ["read", "grep", "find", "ls", ...WRITE_TOOLS, "inspect_worktree", ...ORCHESTRATION_TOOLS];
 const PLANNER_EXCLUDED_TOOLS = new Set(["subagent"]);
@@ -93,9 +68,9 @@ const PLANNER_SYSTEM_PROMPT = `你是当前工程任务的主编排者。你负�
 - 每次只委派一个可独立验证的阶段：objective 写本次产物和交回条件，constraints 写范围外工作及停止条件。阶段验证完成或遇到阻塞就交回，不把整张大票据换个说法再次委派。
 - 取消或失败后，先确认底层任务已停止，再检查实际 diff 和已有验证，只委派剩余工作。停止未确认时禁止替代写任务。同一阶段两次无有效进展时，先用 review_work kind=decision 咨询独立意见（列出前两次尝试、实际结果和仍沿用的前提，请独立审查者判断问题出在错误前提、实现缺陷还是环境条件，并允许返回信息不足），再决定范围或方案，不原样重试或自动换模型。
 - 子任务排队、运行、取消清理或停止未确认时，主会话只能使用只读工具，其他工具会被拦截。停止确认且无其他活动子任务后才可直做。不要通过 shell 启动其他 Agent 或遗留 background 写入者；主会话可用 background 工具管理需要跨回合保留的非交互开发服务，子任务启动的临时服务必须交回前停止；同一工作树不要同时运行外部写入者。files 是范围约定，不是权限沙箱。
-- 调查、实现、终审共用 CONFIG.tools 和适用 skills，可运行脚本、联网取证、验证及临时服务；交回前停止服务，报告关键命令、退出码及持久变更。调查、终审不自行修复产品源码、已跟踪测试或 snapshot，终审不能边修边审。职责是提示规则，不是安全沙箱。
+- 调查、实现、终审继承 Pi 默认工具集（仅排除黑名单中的非交互/外部工具）和适用 skills，可运行脚本、联网取证、验证及临时服务；交回前停止服务，报告关键命令、退出码及持久变更。调查、终审不自行修复产品源码、已跟踪测试或 snapshot，终审不能边修边审。职责是提示规则，不是安全沙箱。
 - 所有同一工作树中的子任务串行执行。实现结束后检查报告（含 DECISIONS_MADE）、worktree 变化标记、实际 diff、验证命令及退出码和实际产物与副作用证据（不只看编译通过或自述结论）；报告 completed 但 worktree unchanged 时视为未完成并查明原因。
-- 对已停止确认的同一实现任务返工，使用 continue_implementation 的 run_id 和增量要求，补充外部修改和新决策；它复用原历史和固定模型，tools、extensions 和 skills 策略使用当前版本。上下文过大、推翻原方案、切换模型或独立任务时新建委派；调查和终审不续接。
+- 对已停止确认的同一实现任务返工，使用 continue_implementation 的 run_id 和增量要求，补充外部修改和新决策；它复用原历史和固定模型，工具黑名单、extensions 和 skills 策略使用当前版本。上下文过大、推翻原方案、切换模型或独立任务时新建委派；调查和终审不续接。
 - 普通任务由你验收，不启动第二个规划者。涉及认证/授权/权限/秘密、迁移/删除/不可逆操作、公共 API/数据格式/兼容性、并发/锁/事务/一致性、支付/账务、部署/发布/基础设施、大范围核心重构，或用户明确要求审查时，才调用 review_work kind=change 进行独立终审。
 - 保持上下文精简：引用路径和摘录，不粘贴整份文件、完整 diff 或冗长输出；一次想清决策后写进规格交出。
 - 不要把未验证的实现者声明当作事实。最后报告改动、验证证据、剩余风险和需要用户决定的事项。
@@ -172,7 +147,7 @@ function profileInvocation(profile: DelegateProfile, role: RoleName) {
 		provider: selected.provider,
 		model: selected.model,
 		thinking: selected.thinking,
-		tools: [...CONFIG.tools],
+		excludeTools: [...CONFIG.excludeTools],
 	};
 }
 
@@ -194,7 +169,7 @@ function uniqueToolNames(toolNames: string[]): string[] {
 }
 
 function normalTools(toolNames: string[]): string[] {
-	return uniqueToolNames(toolNames.filter((name) => !ORCHESTRATION_TOOL_SET.has(name)));
+	return uniqueToolNames(toolNames.filter((name) => !ORCHESTRATION_ONLY_TOOL_SET.has(name)));
 }
 
 function plannerTools(toolNames: string[]): string[] {
@@ -249,6 +224,35 @@ function buildReviewTask(kind: ReviewKind, scope: string, evidence: string, snap
 		throw new Error("review_work scope and evidence text leave no room within the delegated task limit; keep them compact.");
 	}
 	return ensureTask(`${fixed}${truncate(snapshot, snapshotBudget, "worktree evidence").text}\n\n${spec.suffix}`);
+}
+
+export function extractReviewVerdict(output: string | undefined, verdicts: readonly string[]): string | undefined {
+	if (!output || verdicts.length === 0) return undefined;
+	const escaped = verdicts.map((verdict) => verdict.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+	const linePattern = new RegExp(
+		`^[ \\t]*(?:(?:#{1,6}|[-*])[ \\t]+)?(?:\\*{1,2}|__)?VERDICT(?:\\*{1,2}|__)?[ \\t]*[:：](?:\\*{1,2}|__)?[ \\t]*(?:\\*{1,2}|__|\`)?(${escaped})(?:\\*{1,2}|__|\`)?[ \\t]*[.。]?[ \\t]*$`,
+		"i",
+	);
+	let fence: { char: string; len: number } | undefined;
+	const found = new Set<string>();
+	for (const rawLine of output.split(/\r?\n/)) {
+		if (!fence) {
+			const open = rawLine.match(/^[ \t]*(`{3,}|~{3,})/);
+			if (open?.[1]) {
+				fence = { char: open[1][0]!, len: open[1].length };
+				continue;
+			}
+		} else {
+			const close = rawLine.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+			if (close?.[1] && close[1][0] === fence.char && close[1].length >= fence.len) {
+				fence = undefined;
+			}
+			continue;
+		}
+		const match = rawLine.match(linePattern);
+		if (match?.[1]) found.add(match[1].toLowerCase());
+	}
+	return found.size === 1 ? [...found][0] : undefined;
 }
 
 function reportList(output: string, headings: string): string[] | undefined {
@@ -319,7 +323,7 @@ function callSubagent(
 	continueRunId?: string,
 ): Promise<DelegateResult> {
 	if (!continueRunId && profile === undefined) throw new Error("New delegated tasks require a profile.");
-	const invocation = continueRunId ? { continueRunId, task: ensureTask(task), tools: [...CONFIG.tools] }
+	const invocation = continueRunId ? { continueRunId, task: ensureTask(task), excludeTools: [...CONFIG.excludeTools] }
 		: { ...profileInvocation(profile!, role), profile, cwd: cwd?.trim() || undefined, task: ensureTask(task), role, orchestrationChild: true };
 	return new Promise<DelegateResult>((resolve, reject) => {
 		const requestId = randomUUID();
@@ -449,7 +453,7 @@ function showStatus(pi: ExtensionAPI, ctx: ExtensionContext, enabled: boolean, d
 	}
 	updateStatus(ctx, "on");
 	ctx.ui.notify(
-		[`orchestrate: ON`, `planner: ${ctx.model?.provider}/${ctx.model?.id} (${pi.getThinkingLevel()})`, `implementation default profile: ${CONFIG.defaultImplementationProfile}`, ...PROFILE_VALUES.map((profile) => `${profile}: ${CONFIG.implementers[profile].provider}/${CONFIG.implementers[profile].model} (${CONFIG.implementers[profile].thinking})`), `reviewer: ${CONFIG.reviewer.provider}/${CONFIG.reviewer.model} (${CONFIG.reviewer.thinking}); clean context, change review (high risk) or decision consult`, `Child tools (all roles): ${CONFIG.tools.join(", ")}; skills: default discovery`].join("\n"),
+		[`orchestrate: ON`, `planner: ${ctx.model?.provider}/${ctx.model?.id} (${pi.getThinkingLevel()})`, `implementation default profile: ${CONFIG.defaultImplementationProfile}`, ...PROFILE_VALUES.map((profile) => `${profile}: ${CONFIG.implementers[profile].provider}/${CONFIG.implementers[profile].model} (${CONFIG.implementers[profile].thinking})`), `reviewer: ${CONFIG.reviewer.provider}/${CONFIG.reviewer.model} (${CONFIG.reviewer.thinking}); clean context, change review (high risk) or decision consult`, `Child excluded tools (all roles): ${CONFIG.excludeTools.length > 0 ? CONFIG.excludeTools.join(", ") : "(none)"}; skills: default discovery`].join("\n"),
 		"info",
 	);
 }
@@ -466,6 +470,7 @@ function registerTools(
 	pi: ExtensionAPI,
 	isEnabled: () => boolean,
 	isDraining: () => boolean,
+	onDelegationActive: (ctx: ExtensionContext) => void,
 	onDelegationsIdle: (ctx: ExtensionContext) => void,
 ): { requiresWriteProtection: () => boolean } {
 	let userShells = 0;
@@ -474,10 +479,14 @@ function registerTools(
 	const delegate = async (...args: Parameters<typeof callSubagent>): Promise<DelegateResult> => {
 		if (userShells) throw new Error("Wait for the user shell command to finish before delegating.");
 		activeDelegations++;
+		onDelegationActive(args[1]);
 		try {
 			const result = await callSubagent(...args);
 			stopUnconfirmed ||= result.run.details.stopConfirmed !== true;
 			return result;
+		} catch (error) {
+			stopUnconfirmed = true;
+			throw error;
 		} finally {
 			activeDelegations--;
 			if (activeDelegations === 0 && !stopUnconfirmed) onDelegationsIdle(args[1]);
@@ -614,7 +623,7 @@ function registerTools(
 		label: "Continue implementation",
 		exposure: "model-only",
 		executionMode: "sequential",
-		description: "续接由当前主会话拥有的、已停止的 implementation run。复用它原有的 JSONL 历史和固定的 cwd、profile、provider、model 与 thinking；tools 使用当前共享的 CONFIG.tools，extensions 和 skills 使用当前版本。只需提供 run ID 和增量要求，包括外部变更和新决策。历史或配置无效/不可用时直接失败，不回退。",
+		description: "续接由当前主会话拥有的、已停止的 implementation run。复用它原有的 JSONL 历史和固定的 cwd、profile、provider、model 与 thinking；工具黑名单、extensions 和 skills 使用当前版本。只需提供 run ID 和增量要求，包括外部变更和新决策。历史或配置无效/不可用时直接失败，不回退。",
 		promptSnippet: "以固定 model/history 和当前能力续接实现",
 		parameters: Type.Object({
 			run_id: Type.String({ description: "当前主会话中 delegate_implementation 或 continue_implementation 返回的 run ID。" }),
@@ -635,8 +644,12 @@ function registerTools(
 		label: "Review work",
 		exposure: "model-only",
 		executionMode: "sequential",
-		description: "使用 CONFIG.reviewer 运行独立的干净上下文子任务。kind=change（默认）审查高风险改动，返回 VERDICT: ship、fix-first 或 rethink；kind=decision 在执行前评估架构、迁移、API 设计或两次无进展后的方案，返回 VERDICT: proceed、gather-info 或 rethink。共享 tools 和 skills 允许脚本、联网证据、verification 和临时服务；交回前停止服务。不修复产品源码、已跟踪测试或 snapshot。",
+		description: `使用独立审查模型（${CONFIG.reviewer.provider}/${CONFIG.reviewer.model}）运行干净上下文子任务，普通会话与编排模式均可直接调用。kind=change（默认）审查已完成改动，返回 VERDICT: ship、fix-first 或 rethink；kind=decision 在执行前评估架构、迁移、API 设计或两次无进展后的方案，返回 VERDICT: proceed、gather-info 或 rethink。共享 tools 和 skills 允许脚本、联网证据、verification 和临时服务；交回前停止服务。不修复产品源码、已跟踪测试或 snapshot。`,
 		promptSnippet: "请求独立的高风险终审或决策咨询",
+		promptGuidelines: [
+			"普通局部小改动可自行检查完成；涉及较大改动、高风险区域（认证/权限/秘密、并发/状态机、公共 API/数据格式/兼容性、不可逆操作、核心重构或外部副作用）或用户明确要求终审时，调用 review_work（kind=change）由独立模型审查；收到 fix-first 时先修复再按需复审。",
+			"架构决策拿不准或同一问题两次尝试无有效进展时，先用 review_work（kind=decision）咨询独立意见。",
+		],
 		parameters: Type.Object({
 			kind: Type.Optional(StringEnum(["change", "decision"] as const, { description: "change（默认）审查已完成改动；decision 评估尚未执行的决策。" })),
 			scope: Type.String({ description: "change：高风险原因和确切的改动 scope；decision：待定决策和已考虑的选项。" }),
@@ -644,7 +657,6 @@ function registerTools(
 			cwd: Type.Optional(Type.String({ description: "工作目录；默认为当前项目。" })),
 		}),
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
-			if (!isEnabled()) throw new Error("review_work is available only while orchestrate is enabled.");
 			const kind: ReviewKind = params.kind ?? "change";
 			const verdicts: readonly string[] = REVIEW_KINDS[kind].verdicts;
 			const scope = ensureTask(params.scope);
@@ -652,7 +664,7 @@ function registerTools(
 			const snapshot = await inspectWorktree(pi, reviewCwd, { include_diff: false }, signal);
 			const task = buildReviewTask(kind, scope, params.acceptance.trim(), worktreeText(snapshot).text);
 			const result = await delegate(pi, ctx, "review", "reviewer", task, signal, onUpdate, reviewCwd);
-			const verdict = result.run.details.output?.match(new RegExp(`(?:^|\\n)[ \\t]*VERDICT[ \\t]*:[ \\t]*(${verdicts.join("|")})[ \\t]*(?:\\r?\\n|$)`, "i"))?.[1]?.toLowerCase();
+			const verdict = extractReviewVerdict(result.run.details.output, verdicts);
 			if (result.run.details.status !== "completed" || result.run.details.stopConfirmed !== true || result.run.details.stopReason !== "stop" || !verdict) {
 				throw new Error(`Independent ${kind} review failed or did not return a valid VERDICT: ${verdicts.join(", ")}.\n\n${delegateResultText(result)}`);
 			}
@@ -669,13 +681,19 @@ export default function orchestrateExtension(pi: ExtensionAPI): void {
 	let draining = false;
 	const isEnabled = () => mode.enabled;
 	const isDraining = () => draining;
+	const markDraining = (ctx: ExtensionContext) => {
+		if (mode.enabled || draining) return;
+		draining = true;
+		persistState(pi, { version: 1, enabled: false, draining: true });
+		updateStatus(ctx, "draining");
+	};
 	const clearDraining = (ctx: ExtensionContext) => {
 		if (!draining) return;
 		draining = false;
 		persistState(pi, mode.enabled ? { version: 1, enabled: true, before: mode.before } : { version: 1, enabled: false });
 		updateStatus(ctx, mode.enabled ? "on" : "off");
 	};
-	const delegationState = registerTools(pi, isEnabled, isDraining, clearDraining);
+	const delegationState = registerTools(pi, isEnabled, isDraining, markDraining, clearDraining);
 	const serviceRequiresWriteProtection = async (ctx: ExtensionContext) => Boolean(await writeBlockReason(pi, ctx));
 
 	const enable = async (ctx: ExtensionCommandContext): Promise<void> => {

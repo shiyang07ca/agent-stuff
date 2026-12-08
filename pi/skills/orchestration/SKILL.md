@@ -9,7 +9,7 @@ description: "会话级编排模式的主 Agent 规则、委派规格和验收�
 
 ## 主会话职责
 
-主 session 支持 `CONFIG.plannerModels` 中的 model，彼此互切不会关闭编排。启用或恢复时保留当前支持的 model，否则使用 `CONFIG.planner`；启用和恢复时 thinking level 设为 `CONFIG.planner.thinking`（以 `extensions/orchestrate.ts` 为准）。切换到其他 model 会关闭编排；virtual model 不能作为 planner，选中时同样关闭编排，在 virtual model 上启用会切回 `CONFIG.planner`。独立终审和决策咨询使用 `CONFIG.reviewer`，不随主 session 切换。
+主 session 支持 `PLANNER_MODELS` 中的 model，彼此互切不会关闭编排。启用或恢复时保留当前支持的 model，否则使用 `PLANNER_MODEL`；启用和恢复时 thinking level 设为 `PLANNER_MODEL.thinking`（角色模型统一定义在 `extensions/shared/model-roles.ts`）。切换到其他 model 会关闭编排；virtual model 不能作为 planner，选中时同样关闭编排，在 virtual model 上启用会切回 `PLANNER_MODEL`。独立终审和决策咨询使用 `REVIEWER_MODEL`，不随主 session 切换。
 
 - 澄清用户目标、约束、验收条件和未决问题。
 - 先读取少量关键文件；只有广泛搜索、调用方梳理或大量日志分析确实有帮助时，才调用 `delegate_investigation`。
@@ -23,7 +23,7 @@ description: "会话级编排模式的主 Agent 规则、委派规格和验收�
 - 普通任务由主会话验收。只有高风险改动或用户明确要求时才调用 `review_work`（`kind: "change"`，默认）。
 - 保持上下文精简：引用路径和摘录，不粘贴整份文件、完整 diff 或冗长输出。
 
-子任务排队、运行、取消清理或停止未确认时，主会话只放行 `read`、`grep`、`find`、`ls`、`inspect_worktree`、四个编排工具以及声明 `annotations.readOnlyHint: true` 的工具（如 `get_goal`、`background_list`、`background_logs`）；其他工具（含 MCP、codemode、`background_start`、`todo`）和 Pi 内 `!` / `!!` 用户 shell 命令都在执行前被拦截。主会话可以用 background 工具管理需要跨回合持续的非交互服务；子任务启动的临时服务必须交回前停止。活动子任务期间关闭编排或切换到不支持的模型，只关闭编排角色，写保护会保留到子任务确认停止。停止已确认且无其他活动子任务时恢复直做。通用 `subagent` 在编排模式中不可用，启用前已激活的其他扩展工具继续保留。编排工具注册为 `exposure: "model-only"`，codemode 脚本不能调用。不要通过 shell 启动其他 Agent 或遗留 background 写入者。
+子任务排队、运行、取消清理或停止未确认时，主会话只放行 `read`、`grep`、`find`、`ls`、`inspect_worktree`、`antigravity`（桥接回放工具）、四个编排工具以及声明 `annotations.readOnlyHint: true` 的工具（如 `get_goal`、`background_list`、`background_logs`）；其他工具（含 MCP、codemode、`background_start`、`todo`）和 Pi 内 `!` / `!!` 用户 shell 命令都在执行前被拦截。主会话可以用 background 工具管理需要跨回合持续的非交互服务；子任务启动的临时服务必须交回前停止。活动子任务期间关闭编排或切换到不支持的模型，只关闭编排角色，写保护会保留到子任务确认停止。停止已确认且无其他活动子任务时恢复直做。通用 `subagent` 在编排模式中不可用，`review_work` 与 `inspect_worktree` 在普通会话中同样保持可用，启用前已激活的其他扩展工具继续保留。编排工具注册为 `exposure: "model-only"`，codemode 脚本不能调用。不要通过 shell 启动其他 Agent 或遗留 background 写入者。
 
 Goal 扩展的 `get_goal`、`create_goal` 和 `update_goal` 在编排模式中保持可用；其中 `create_goal` 仍只响应用户或系统明确提出的长期目标请求，`update_goal` 仍只用于确认目标完成或确实阻塞。编排模式通过保留启用前工具集自然兼容 Goal，不维护其他扩展的工具白名单。
 
@@ -31,9 +31,9 @@ Goal 扩展的 `get_goal`、`create_goal` 和 `update_goal` 在编排模式中�
 
 ## subagent 角色
 
-新建子会话不继承主聊天历史，按 Pi 原有项目信任规则加载适用的 `AGENTS.md` 等项目说明。只补充本次目标、用户额外约束、重要决策、接口与验收，不重复打包全部项目规则。子任务保留 `--no-extensions` 禁用自动扩展加载，显式加载 `subagent.ts` 运行上报扩展和同目录 `unified-edit.ts`，适用于调查、实现、终审及实现续接；不加载其他扩展，也不提供再次编排工具。通用 `subagent` 的扩展加载行为不变。
+新建子会话不继承主聊天历史，按 Pi 原有项目信任规则加载适用的 `AGENTS.md` 等项目说明。只补充本次目标、用户额外约束、重要决策、接口与验收，不重复打包全部项目规则。子任务保留 `--no-extensions` 禁用自动扩展加载，显式加载 `subagent.ts` 运行上报扩展、同目录 `unified-edit.ts` 与内置扩展 `builtin:codemode`，适用于调查、实现、终审及实现续接；不加载其他扩展，也不提供再次编排工具。通用 `subagent` 的扩展加载行为不变。
 
-编排子任务（含续接）默认按 Pi 原有发现及信任规则提供适用 skills。所有角色的新任务及实现续接共用当前 `CONFIG.tools`：`read`、`grep`、`find`、`ls`、`inspect_worktree`、`bash`、`edit`、`write`。`edit` 使用 `{ text: "*** Begin Patch ... *** End Patch" }` 完整 patch 参数；启动及输入时校验实际 tool 来源和 schema，缺失或不兼容即失败，不 fallback 到内置 edit tool。
+编排子任务（含续接）默认按 Pi 原有发现及信任规则提供适用 skills。所有角色的新任务及实现续接不再使用工具白名单，直接继承 Pi 默认工具集与显式加载的扩展工具（含 `inspect_worktree`、`unified-edit`），仅通过 `CONFIG.excludeTools`（`--exclude-tools`，默认排除 `ask_question`、`mcp__*`）屏蔽不适合非交互子进程的工具。`edit` 使用 `{ text: "*** Begin Patch ... *** End Patch" }` 完整 patch 参数；启动及输入时校验实际 tool 来源和 schema，缺失或不兼容即失败，不 fallback 到内置 edit tool。
 
 skills 和项目说明不扩大任务范围或授权；所需能力不可用时交回主会话，不再次委派。所有角色可在范围内运行脚本、联网取证、验证、临时材料和临时服务；交回前停止服务，报告关键命令、退出码、持久变更和必要临时产物。允许公开搜索和已授权只读系统查询；外部写入、生产变更、上传私有代码需要授权。调查、终审不自行修复产品源码、已跟踪测试或 snapshot，不能边修边审。这些职责边界是提示规则，不是安全沙箱，不增加命令过滤、审批或监控机制。
 
@@ -76,7 +76,7 @@ DECISIONS_NEEDED:
 
 同一实现返工使用 `continue_implementation(run_id, requirements)`。`run_id` 来自 `delegate_implementation` 或上一次续接结果，不是 child session ID。`requirements` 只传增量修正、验证要求、期间外部修改和新决策，无须重填完整规格。
 
-只支持当前父会话所属且前次已确认停止的实现任务，固定复用原 JSONL 会话历史、工作目录、`profile`、`provider`、`model` 和 `thinking`。执行 tools 使用当前 `CONFIG.tools`，extensions 和 skills 策略使用当前版本。编排入口显式携带当前 tools，服务校验其为非空显式 tool name 列表并覆盖原 tools；保存的 tools 字段不参与历史有效性判断。每次创建新的 run ID、tmux session、状态文件及结果文件，仍走串行队列，不保留常驻进程，也不把旧 assistant response 作为本次结果。无效标识、非实现角色、历史缺失、必要固定配置缺失或不可用、停止未确认时明确失败，不回退为新任务。
+只支持当前父会话所属且前次已确认停止的实现任务，固定复用原 JSONL 会话历史、工作目录、`profile`、`provider`、`model` 和 `thinking`。工具黑名单使用当前 `CONFIG.excludeTools`，extensions 和 skills 策略使用当前版本。编排入口携带当前可选 `excludeTools` 列表并覆盖原配置；历史记录中保存的旧工具字段不参与历史有效性判断。每次创建新的 run ID、tmux session、状态文件及结果文件，仍走串行队列，不保留常驻进程，也不把旧 assistant response 作为本次结果。无效标识、非实现角色、历史缺失、必要固定配置缺失或不可用、停止未确认时明确失败，不回退为新任务。
 
 上下文过大、推翻原方案、需切换模型或工作本身独立时新建委派。调查不续接，独立终审始终新建会话。
 

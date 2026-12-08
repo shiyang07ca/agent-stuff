@@ -40,11 +40,16 @@ import {
 } from "@earendil-works/pi-tui";
 import path from "node:path";
 import { promises as fs } from "node:fs";
+import { REVIEWER_MODEL, type ThinkingLevel as ReviewThinkingLevel } from "./shared/model-roles.ts";
 
 // 用于跟踪 fresh session review（我们从此处分出的位置）的状态。
 // 模块级状态意味着同一时间只能有一个 review 处于活动状态。
 // 这是有意为之——UI 和 /end-review 命令都假设只有一个活动的 review。
 let reviewOriginId: string | undefined = undefined;
+let reviewPreviousModel: ReviewModelSnapshot | undefined = undefined;
+let inPlaceReviewPreviousModel: ReviewModelSnapshot | undefined = undefined;
+let switchingReviewModel = false;
+let navigatingReviewTree = false;
 let endReviewInProgress = false;
 let reviewLoopFixingEnabled = false;
 let reviewCustomInstructions: string | undefined = undefined;
@@ -57,9 +62,18 @@ const REVIEW_LOOP_MAX_ITERATIONS = 10;
 const REVIEW_LOOP_START_TIMEOUT_MS = 15000;
 const REVIEW_LOOP_START_POLL_MS = 50;
 
+export type ReviewModelSnapshot = {
+	provider?: string;
+	model?: string;
+	thinking: ReviewThinkingLevel;
+};
+
+export const REVIEW_MODEL = REVIEWER_MODEL;
+
 type ReviewSessionState = {
 	active: boolean;
 	originId?: string;
+	previousModel?: ReviewModelSnapshot;
 };
 
 type ReviewSettingsState = {
@@ -75,11 +89,12 @@ function setReviewWidget(ctx: ExtensionContext, active: boolean) {
 	}
 
 	ctx.ui.setWidget("review", (_tui, theme) => {
+		const reviewerTag = `${REVIEW_MODEL.provider}/${REVIEW_MODEL.model}`;
 		const message = reviewLoopInProgress
-			? "Review session in progress (loop fixing is running)"
+			? `Review session in progress (${reviewerTag}, loop fixing is running)`
 			: reviewLoopFixingEnabled
-				? "Review session in progress (loop fixing enabled); use /end-review to return"
-				: "Review session in progress; use /end-review to return";
+				? `Review session in progress (${reviewerTag}, loop fixing enabled); use /end-review to return`
+				: `Review session in progress (${reviewerTag}); use /end-review to return`;
 		const text = new Text(theme.fg("warning", message), 0, 0);
 		return {
 			render(width: number) {
@@ -103,16 +118,31 @@ function getReviewState(ctx: ExtensionContext): ReviewSessionState | undefined {
 	return state;
 }
 
+function normalizeModelSnapshot(candidate: unknown): ReviewModelSnapshot | undefined {
+	if (!candidate || typeof candidate !== "object") return undefined;
+	const value = candidate as Partial<ReviewModelSnapshot>;
+	if (typeof value.thinking !== "string") return undefined;
+	if (value.provider !== undefined && typeof value.provider !== "string") return undefined;
+	if (value.model !== undefined && typeof value.model !== "string") return undefined;
+	return {
+		...(value.provider ? { provider: value.provider } : {}),
+		...(value.model ? { model: value.model } : {}),
+		thinking: value.thinking as ReviewThinkingLevel,
+	};
+}
+
 function applyReviewState(ctx: ExtensionContext) {
 	const state = getReviewState(ctx);
 
 	if (state?.active && state.originId) {
 		reviewOriginId = state.originId;
+		reviewPreviousModel = normalizeModelSnapshot(state.previousModel);
 		setReviewWidget(ctx, true);
 		return;
 	}
 
 	reviewOriginId = undefined;
+	reviewPreviousModel = undefined;
 	setReviewWidget(ctx, false);
 }
 
@@ -988,12 +1018,160 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		applyReviewState(ctx);
 	}
 
+	function captureModelSnapshot(ctx: ExtensionContext): ReviewModelSnapshot {
+		return {
+			...(ctx.model?.provider ? { provider: ctx.model.provider } : {}),
+			...(ctx.model?.id ? { model: ctx.model.id } : {}),
+			thinking: pi.getThinkingLevel(),
+		};
+	}
+
+	function validateReviewModel(ctx: ExtensionContext) {
+		const target = ctx.modelRegistry.find(REVIEW_MODEL.provider, REVIEW_MODEL.model);
+		if (!target) {
+			return {
+				error: `Review aborted: configured reviewer model ${REVIEW_MODEL.provider}/${REVIEW_MODEL.model} is unavailable.`,
+			};
+		}
+		if (!ctx.modelRegistry.hasConfiguredAuth(target)) {
+			return {
+				error: `Review aborted: authentication is unavailable for reviewer model ${REVIEW_MODEL.provider}/${REVIEW_MODEL.model}.`,
+			};
+		}
+		return { model: target };
+	}
+
+	async function switchToReviewModel(ctx: ExtensionContext): Promise<string | undefined> {
+		const validated = validateReviewModel(ctx);
+		if ("error" in validated) return validated.error;
+		switchingReviewModel = true;
+		try {
+			const switched = await pi.setModel(validated.model);
+			if (!switched) {
+				return `Review aborted: could not switch to reviewer model ${REVIEW_MODEL.provider}/${REVIEW_MODEL.model}.`;
+			}
+			pi.setThinkingLevel(REVIEW_MODEL.thinking);
+			return undefined;
+		} catch (error) {
+			return `Review aborted: failed to switch to reviewer model ${REVIEW_MODEL.provider}/${REVIEW_MODEL.model}: ${error instanceof Error ? error.message : String(error)}`;
+		} finally {
+			switchingReviewModel = false;
+		}
+	}
+
+	async function restoreModelSnapshot(
+		ctx: ExtensionContext,
+		snapshot: ReviewModelSnapshot | undefined,
+	): Promise<string[]> {
+		if (!snapshot) return [];
+		const warnings: string[] = [];
+		switchingReviewModel = true;
+		try {
+			if (snapshot.provider && snapshot.model) {
+				const model = ctx.modelRegistry.find(snapshot.provider, snapshot.model);
+				if (!model) {
+					warnings.push(`previous model unavailable: ${snapshot.provider}/${snapshot.model}`);
+				} else {
+					try {
+						const restored = await pi.setModel(model);
+						if (!restored) {
+							warnings.push(`previous model authentication failed: ${snapshot.provider}/${snapshot.model}`);
+						}
+					} catch (error) {
+						warnings.push(
+							`previous model restore failed: ${error instanceof Error ? error.message : String(error)}`,
+						);
+					}
+				}
+			}
+			pi.setThinkingLevel(snapshot.thinking);
+		} finally {
+			switchingReviewModel = false;
+		}
+		return warnings;
+	}
+
 	pi.on("session_start", (_event, ctx) => {
+		inPlaceReviewPreviousModel = undefined;
 		applyAllReviewState(ctx);
 	});
 
-	pi.on("session_tree", (_event, ctx) => {
+	pi.on("session_shutdown", () => {
+		inPlaceReviewPreviousModel = undefined;
+	});
+
+	pi.on("session_tree", async (_event, ctx) => {
+		const wasInReview = Boolean(reviewOriginId);
+		const previousModelBeforeTree = reviewPreviousModel;
+		const pendingInPlaceModel = inPlaceReviewPreviousModel;
+		inPlaceReviewPreviousModel = undefined;
 		applyAllReviewState(ctx);
+		if (navigatingReviewTree) return;
+
+		const isCurrentReviewModel =
+			ctx.model?.provider === REVIEW_MODEL.provider && ctx.model?.id === REVIEW_MODEL.model;
+
+		if (wasInReview && !reviewOriginId) {
+			if (previousModelBeforeTree && isCurrentReviewModel) {
+				const warnings = await restoreModelSnapshot(ctx, previousModelBeforeTree);
+				if (warnings.length > 0) {
+					ctx.ui.notify(
+						`Left review branch, but previous model could not be restored: ${warnings.join("; ")}`,
+						"warning",
+					);
+				} else if (previousModelBeforeTree.provider && previousModelBeforeTree.model) {
+					ctx.ui.notify(
+						`Left review branch; restored model ${previousModelBeforeTree.provider}/${previousModelBeforeTree.model} (${previousModelBeforeTree.thinking}).`,
+						"info",
+					);
+				}
+			}
+			return;
+		}
+
+		if (!wasInReview && reviewOriginId) {
+			if (!isCurrentReviewModel || pi.getThinkingLevel() !== REVIEW_MODEL.thinking) {
+				const switchError = await switchToReviewModel(ctx);
+				if (switchError) {
+					clearReviewState(ctx);
+					ctx.ui.notify(
+						`Returned to review branch, but could not activate reviewer model: ${switchError}`,
+						"warning",
+					);
+				}
+			}
+			return;
+		}
+
+		if (pendingInPlaceModel && isCurrentReviewModel) {
+			await restoreModelSnapshot(ctx, pendingInPlaceModel);
+		}
+	});
+
+	pi.on("model_select", (event) => {
+		if (switchingReviewModel || !inPlaceReviewPreviousModel) return;
+		if (event.model.provider !== REVIEW_MODEL.provider || event.model.id !== REVIEW_MODEL.model) {
+			inPlaceReviewPreviousModel = undefined;
+		}
+	});
+
+	// 在整个运行真正稳定结束（不再有自动重试、自动压缩续跑或排队续跑）后再恢复原地审查前的模型。
+	pi.on("agent_settled", async (_event, ctx) => {
+		if (!inPlaceReviewPreviousModel) return;
+		const previousModel = inPlaceReviewPreviousModel;
+		inPlaceReviewPreviousModel = undefined;
+		const warnings = await restoreModelSnapshot(ctx, previousModel);
+		if (warnings.length > 0) {
+			ctx.ui.notify(
+				`Review finished, but previous model could not be restored: ${warnings.join("; ")}`,
+				"warning",
+			);
+		} else if (previousModel.provider && previousModel.model) {
+			ctx.ui.notify(
+				`Review finished; restored model ${previousModel.provider}/${previousModel.model} (${previousModel.thinking}).`,
+				"info",
+			);
+		}
 	});
 
 	/**
@@ -1432,6 +1610,20 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			ctx.ui.notify("Already in a review. Use /end-review to finish first.", "warning");
 			return false;
 		}
+		if (inPlaceReviewPreviousModel) {
+			ctx.ui.notify("An in-place review is still running. Wait for it to finish first.", "warning");
+			return false;
+		}
+
+		// 先校验独立审查模型可用性与认证，不可用时直接中止，不改动分支或会话状态。
+		const validatedReviewer = validateReviewModel(ctx);
+		if ("error" in validatedReviewer) {
+			ctx.ui.notify(validatedReviewer.error, "error");
+			return false;
+		}
+		const previousModel = captureModelSnapshot(ctx);
+		let lockedOriginId: string | undefined;
+		let navigatedToReviewBranch = false;
 
 		// 处理 fresh session 模式
 		if (useFreshSession) {
@@ -1449,7 +1641,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			reviewOriginId = originId;
 
 			// 保留本地副本，以免导航期间的 session_tree 事件把它清掉
-			const lockedOriginId = originId;
+			lockedOriginId = originId;
 
 			// 找到 session 中的第一条 user message。
 			// 如果不存在（例如全新 session），则停留在当前 leaf。
@@ -1461,38 +1653,82 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			if (firstUserMessage) {
 				// 导航到第一条 user message，从该点创建新 branch
 				// 标记为 "code-review"，以便在 tree 中可见
+				navigatingReviewTree = true;
 				try {
 					const result = await ctx.navigateTree(firstUserMessage.id, { summarize: false, label: "code-review" });
 					if (result.cancelled) {
 						reviewOriginId = undefined;
 						return false;
 					}
+					navigatedToReviewBranch = true;
 				} catch (error) {
 					// 导航失败时清理状态
 					reviewOriginId = undefined;
 					ctx.ui.notify(`Failed to start review: ${error instanceof Error ? error.message : String(error)}`, "error");
 					return false;
+				} finally {
+					navigatingReviewTree = false;
 				}
 
 				// 清空编辑器（导航到 user message 会将该消息文本填入）
 				ctx.ui.setEditorText("");
 			}
+		}
 
-			// 导航事件之后恢复 origin（session_tree 可能会重置它）
+		// 在目标分支（或当前会话）上切换到独立审查模型；切换失败则回滚。
+		const rollbackFailedStart = async () => {
+			reviewOriginId = undefined;
+			reviewPreviousModel = undefined;
+			setReviewWidget(ctx, false);
+			if (navigatedToReviewBranch && lockedOriginId) {
+				navigatingReviewTree = true;
+				try {
+					await ctx.navigateTree(lockedOriginId, { summarize: false }).catch(() => {});
+				} finally {
+					navigatingReviewTree = false;
+				}
+			}
+			await restoreModelSnapshot(ctx, previousModel);
+		};
+
+		const switchError = await switchToReviewModel(ctx);
+		if (switchError) {
+			await rollbackFailedStart();
+			ctx.ui.notify(switchError, "error");
+			return false;
+		}
+
+		let prompt: string;
+		let projectGuidelines: string | null;
+		try {
+			prompt = await buildReviewPrompt(pi, target, {
+				includeLocalChanges: options?.includeLocalChanges === true,
+			});
+			projectGuidelines = await loadProjectReviewGuidelines(ctx.cwd);
+		} catch (error) {
+			await rollbackFailedStart();
+			ctx.ui.notify(`Failed to prepare review prompt: ${error instanceof Error ? error.message : String(error)}`, "error");
+			return false;
+		}
+		const hint = getUserFacingHint(target);
+
+		if (useFreshSession && lockedOriginId) {
+			// 导航事件之后恢复 origin 与 previousModel（session_tree 可能会重置它们）
 			reviewOriginId = lockedOriginId;
+			reviewPreviousModel = previousModel;
 
 			// 显示表示 review 已激活的 widget
 			setReviewWidget(ctx, true);
 
 			// 持久化 review 状态，以便 tree 导航可以恢复/重置它
-			pi.appendEntry(REVIEW_STATE_TYPE, { active: true, originId: lockedOriginId });
+			pi.appendEntry(REVIEW_STATE_TYPE, {
+				active: true,
+				originId: lockedOriginId,
+				previousModel,
+			});
+		} else if (!useFreshSession) {
+			inPlaceReviewPreviousModel = previousModel;
 		}
-
-		const prompt = await buildReviewPrompt(pi, target, {
-			includeLocalChanges: options?.includeLocalChanges === true,
-		});
-		const hint = getUserFacingHint(target);
-		const projectGuidelines = await loadProjectReviewGuidelines(ctx.cwd);
 
 		// 将 review rubric 与具体 prompt 组合
 		let fullPrompt = `${buildReviewRubric(target)}\n\n---\n\n请围绕以下重点执行 code review：\n\n${prompt}`;
@@ -1509,8 +1745,11 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			fullPrompt += `\n\n本项目有额外的 code review 说明：\n\n${projectGuidelines}`;
 		}
 
-		const modeHint = useFreshSession ? "（fresh session）" : "";
-		ctx.ui.notify(`Starting review: ${hint}${modeHint}`, "info");
+		const modeHint = useFreshSession ? "（fresh session）" : "（current session）";
+		ctx.ui.notify(
+			`Starting review with ${REVIEW_MODEL.provider}/${REVIEW_MODEL.model} (${REVIEW_MODEL.thinking}): ${hint}${modeHint}`,
+			"info",
+		);
 
 		// 作为触发一轮对话的 user message 发送
 		pi.sendUserMessage(fullPrompt);
@@ -1644,6 +1883,12 @@ export default function reviewExtension(pi: ExtensionAPI) {
 	 * 处理 PR checkout 并返回 ReviewTarget（失败时返回 null）
 	 */
 	async function handlePrCheckout(ctx: ExtensionContext, ref: string): Promise<ReviewTarget | null> {
+		const validatedReviewer = validateReviewModel(ctx);
+		if ("error" in validatedReviewer) {
+			ctx.ui.notify(validatedReviewer.error, "error");
+			return null;
+		}
+
 		// 先检查待处理变更
 		if (await blockedByPendingChanges(pi, ctx)) return null;
 
@@ -1839,11 +2084,22 @@ export default function reviewExtension(pi: ExtensionAPI) {
 				ctx.ui.notify("Already in a review. Use /end-review to finish first.", "warning");
 				return;
 			}
+			if (inPlaceReviewPreviousModel) {
+				ctx.ui.notify("An in-place review is still running. Wait for it to finish first.", "warning");
+				return;
+			}
 
 			// 检查是否处于 git 仓库中
 			const { code } = await pi.exec("git", ["rev-parse", "--git-dir"]);
 			if (code !== 0) {
 				ctx.ui.notify("Not a git repository", "error");
+				return;
+			}
+
+			// 在任何 PR checkout 或交互选择副作用前，先校验独立审查模型可用性与认证。
+			const validatedReviewer = validateReviewModel(ctx);
+			if ("error" in validatedReviewer) {
+				ctx.ui.notify(validatedReviewer.error, "error");
 				return;
 			}
 
@@ -2016,9 +2272,20 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		return undefined;
 	}
 
+	function getActiveReviewPreviousModel(ctx: ExtensionContext): ReviewModelSnapshot | undefined {
+		if (reviewPreviousModel) return reviewPreviousModel;
+		const state = getReviewState(ctx);
+		if (state?.active) {
+			reviewPreviousModel = normalizeModelSnapshot(state.previousModel);
+			return reviewPreviousModel;
+		}
+		return undefined;
+	}
+
 	function clearReviewState(ctx: ExtensionContext) {
 		setReviewWidget(ctx, false);
 		reviewOriginId = undefined;
+		reviewPreviousModel = undefined;
 		pi.appendEntry(REVIEW_STATE_TYPE, { active: false });
 	}
 
@@ -2027,31 +2294,36 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		originId: string,
 		showLoader: boolean,
 	): Promise<{ cancelled: boolean; error?: string } | null> {
-		if (showLoader && ctx.hasUI) {
-			return ctx.ui.custom<{ cancelled: boolean; error?: string } | null>((tui, theme, _kb, done) => {
-				const loader = new BorderedLoader(tui, theme, "Returning and summarizing review branch...");
-				loader.onAbort = () => done(null);
+		navigatingReviewTree = true;
+		try {
+			if (showLoader && ctx.hasUI) {
+				return await ctx.ui.custom<{ cancelled: boolean; error?: string } | null>((tui, theme, _kb, done) => {
+					const loader = new BorderedLoader(tui, theme, "Returning and summarizing review branch...");
+					loader.onAbort = () => done(null);
 
-				ctx.navigateTree(originId, {
+					ctx.navigateTree(originId, {
+						summarize: true,
+						customInstructions: REVIEW_SUMMARY_PROMPT,
+						replaceInstructions: true,
+					})
+						.then(done)
+						.catch((err) => done({ cancelled: false, error: err instanceof Error ? err.message : String(err) }));
+
+					return loader;
+				});
+			}
+
+			try {
+				return await ctx.navigateTree(originId, {
 					summarize: true,
 					customInstructions: REVIEW_SUMMARY_PROMPT,
 					replaceInstructions: true,
-				})
-					.then(done)
-					.catch((err) => done({ cancelled: false, error: err instanceof Error ? err.message : String(err) }));
-
-				return loader;
-			});
-		}
-
-		try {
-			return await ctx.navigateTree(originId, {
-				summarize: true,
-				customInstructions: REVIEW_SUMMARY_PROMPT,
-				replaceInstructions: true,
-			});
-		} catch (error) {
-			return { cancelled: false, error: error instanceof Error ? error.message : String(error) };
+				});
+			} catch (error) {
+				return { cancelled: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		} finally {
+			navigatingReviewTree = false;
 		}
 	}
 
@@ -2067,10 +2339,13 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			}
 			return "error";
 		}
+		// 在 navigateTree 触发 session_tree 清理前先捕获进入 review 前的模型快照。
+		const previousModel = getActiveReviewPreviousModel(ctx);
 
 		const notifySuccess = options.notifySuccess ?? true;
 
 		if (action === "returnOnly") {
+			navigatingReviewTree = true;
 			try {
 				const result = await ctx.navigateTree(originId, { summarize: false });
 				if (result.cancelled) {
@@ -2080,9 +2355,19 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			} catch (error) {
 			ctx.ui.notify(`Failed to return: ${error instanceof Error ? error.message : String(error)}`, "error");
 				return "error";
+			} finally {
+				navigatingReviewTree = false;
 			}
 
 			clearReviewState(ctx);
+			const restoreWarnings = await restoreModelSnapshot(ctx, previousModel);
+			if (restoreWarnings.length > 0) {
+				ctx.ui.notify(
+					`Returned to original position, but previous model could not be restored: ${restoreWarnings.join("; ")}`,
+					"warning",
+				);
+				return "ok";
+			}
 			if (notifySuccess) {
 			ctx.ui.notify("Review complete! Returned to original position.", "info");
 			}
@@ -2106,15 +2391,31 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		}
 
 		clearReviewState(ctx);
+		const restoreWarnings = await restoreModelSnapshot(ctx, previousModel);
 
 		if (action === "returnAndSummarize") {
 			if (!ctx.ui.getEditorText().trim()) {
 				ctx.ui.setEditorText("Act on the review findings");
 			}
+			if (restoreWarnings.length > 0) {
+				ctx.ui.notify(
+					`Returned and summarized, but previous model could not be restored: ${restoreWarnings.join("; ")}`,
+					"warning",
+				);
+				return "ok";
+			}
 			if (notifySuccess) {
 				ctx.ui.notify("Review complete! Returned and summarized.", "info");
 			}
 			return "ok";
+		}
+
+		if (restoreWarnings.length > 0) {
+			ctx.ui.notify(
+				`Returned to original position, but could not restore previous model before fixing (${restoreWarnings.join("; ")}). Switch models manually and continue.`,
+				"warning",
+			);
+			return "error";
 		}
 
 		pi.sendUserMessage(REVIEW_FIX_FINDINGS_PROMPT, { deliverAs: "followUp" });

@@ -14,6 +14,7 @@ process.env.PI_OFFLINE = "1";
 try {
   await mkdir(process.env.PI_CODING_AGENT_DIR, { recursive: true });
   const { DefaultResourceLoader, SettingsManager, ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const { createJiti } = await import("jiti");
   const shared = join(packageRoot, "../config/pi");
   const settings = JSON.parse(await readFile(join(shared, "settings.json"), "utf8"));
   const loader = new DefaultResourceLoader({
@@ -49,7 +50,17 @@ try {
     const slash = reference.indexOf("/");
     assert.ok(runtime.getModel(reference.slice(0, slash), reference.slice(slash + 1)), `Missing model ${reference}`);
   }
-  console.log(`PASS: ${expected.length} extensions, 5 skills, 6 prompts, 3 themes and configured models load with Pi; no network or user state.`);
+  const jiti = createJiti(import.meta.url, { interopDefault: true });
+  const roleModels = await jiti.import(join(packageRoot, "extensions/shared/model-roles.ts"));
+  const configuredRoles = roleModels.allConfiguredRoleModels();
+  assert.ok(configuredRoles.length > 0, "Shared role model configuration must declare at least one model");
+  for (const ref of configuredRoles) {
+    assert.ok(
+      runtime.getModel(ref.provider, ref.model),
+      `Missing role model ${ref.provider}/${ref.model} from extensions/shared/model-roles.ts`,
+    );
+  }
+  console.log(`PASS: ${expected.length} extensions, 5 skills, 6 prompts, 3 themes, ${configuredRoles.length} role models and configured models load with Pi; no network or user state.`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

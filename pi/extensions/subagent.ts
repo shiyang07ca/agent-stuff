@@ -93,7 +93,7 @@ interface RunSpec {
 	thinking: ThinkingLevel;
 	trusted: boolean;
 	role?: SubagentInvocation["role"];
-	tools?: string[];
+	excludeTools?: string[];
 	orchestrationChild?: boolean;
 }
 
@@ -289,7 +289,7 @@ function registerChildReporter(pi: ExtensionAPI, resultPath: string): void {
 	}));
 	// user_bash 的 commandPrefix 已由 AgentSession.executeBash 应用。
 	pi.on("user_bash", () => ({ operations }));
-	// 当前运行显式的 --tools allowlist 决定是否启用。
+	// 编排子进程默认注册 inspect_worktree；是否排除由 --exclude-tools 黑名单控制。
 	if (process.env[ORCHESTRATION_CHILD_ENV] === "1") registerInspectWorktree(pi);
 	let reported = false;
 	let previousEntries: Set<string> | undefined;
@@ -765,7 +765,9 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 		const parentDir = path.join(getAgentDir(), RUNS_DIR, parentSessionId);
 		const resumedFrom = isSubagentContinuation(request) ? request.continueRunId : undefined;
 		const previous = resumedFrom !== undefined ? await continuationSpec(pi, parentDir, parentSessionId, resumedFrom) : undefined;
-		const invocation: SubagentInvocation = previous ? { ...previous, task: request.task, tools: request.tools } : request as SubagentInvocation;
+		const invocation: SubagentInvocation = previous
+			? { ...previous, task: request.task, excludeTools: request.excludeTools }
+			: request as SubagentInvocation;
 		const requestedCwd = previous?.cwd ?? path.resolve(ctx.cwd, invocation.cwd?.trim() || ".");
 		await validateCwd(requestedCwd);
 		const cwd = await realpath(requestedCwd);
@@ -797,7 +799,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 			thinking,
 			trusted: isSameOrDescendant(await realpath(ctx.cwd), cwd) && ctx.isProjectTrusted(),
 			role: invocation.role,
-			tools: invocation.tools,
+			excludeTools: invocation.excludeTools,
 			orchestrationChild: invocation.orchestrationChild,
 		};
 		updateTmuxCommands(spec);
@@ -863,11 +865,11 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 					...(spec.sessionFile ? ["--session", spec.sessionFile] : ["--session-dir", sessionDir, "--session-id", childSessionId]),
 					"--name",
 					tmuxSession,
-					...(spec.tools !== undefined ? ["--tools", spec.tools.join(",")] : []),
+					...(spec.excludeTools && spec.excludeTools.length > 0 ? ["--exclude-tools", spec.excludeTools.join(",")] : []),
 					"--no-extensions",
 					"--extension",
 					EXTENSION_PATH,
-					...(spec.orchestrationChild ? ["--extension", UNIFIED_EDIT_PATH] : []),
+					...(spec.orchestrationChild ? ["--extension", UNIFIED_EDIT_PATH, "--extension", "builtin:codemode"] : []),
 					spec.trusted ? "--approve" : "--no-approve",
 					`@${promptPath}`,
 				];
@@ -1124,7 +1126,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 		const invocation = request.invocation;
 		if (invocation && typeof invocation === "object" && "continueRunId" in invocation) {
 			if (!isSubagentContinuation(invocation)) {
-				request.reject(new Error("Continuation requires a run ID, task, and non-empty tools list of explicit tool names."));
+				request.reject(new Error("Continuation requires a valid run ID, task, and optional excludeTools pattern list."));
 				return;
 			}
 		} else if (!isSubagentInvocation(invocation)) return;

@@ -1,8 +1,9 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "../shared/model-roles.ts";
 import type { RunStatus } from "./lifecycle.ts";
 
 export const SUBAGENT_SERVICE_CHANNEL = "monte-pi:subagent:run";
-export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
+export type { ThinkingLevel };
 
 export type SubagentRole = "investigation" | "implementation" | "review";
 export type SubagentProfile = string;
@@ -10,7 +11,7 @@ export type SubagentProfile = string;
 export interface SubagentContinuation {
 	continueRunId: string;
 	task: string;
-	tools: string[];
+	excludeTools?: string[];
 }
 
 export interface SubagentInvocation {
@@ -20,7 +21,7 @@ export interface SubagentInvocation {
 	model: string;
 	thinking: ThinkingLevel;
 	role?: SubagentRole;
-	tools?: string[];
+	excludeTools?: string[];
 	orchestrationChild?: boolean;
 	profile?: SubagentProfile;
 }
@@ -88,12 +89,17 @@ export interface SubagentServiceRequest {
 	reject: (error: unknown) => void;
 }
 
+const TOOL_PATTERN = /^[a-zA-Z_*][a-zA-Z0-9_*-]*$/;
+
+function isToolPatternList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((tool) => typeof tool === "string" && TOOL_PATTERN.test(tool));
+}
+
 export function isSubagentContinuation(value: unknown): value is SubagentContinuation {
 	if (!value || typeof value !== "object") return false;
 	const candidate = value as Partial<SubagentContinuation>;
 	return typeof candidate.continueRunId === "string" && typeof candidate.task === "string" &&
-		Array.isArray(candidate.tools) && candidate.tools.length > 0 &&
-		Array.from(candidate.tools).every((tool) => typeof tool === "string" && /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(tool));
+		(candidate.excludeTools === undefined || isToolPatternList(candidate.excludeTools));
 }
 
 export function isSubagentInvocation(value: unknown): value is SubagentInvocation {
@@ -108,7 +114,7 @@ export function isSubagentInvocation(value: unknown): value is SubagentInvocatio
 		thinkingLevels.includes(candidate.thinking) &&
 		(candidate.cwd === undefined || typeof candidate.cwd === "string") &&
 		(candidate.role === undefined || ["investigation", "implementation", "review"].includes(candidate.role)) &&
-		(candidate.tools === undefined || (Array.isArray(candidate.tools) && candidate.tools.every((tool) => typeof tool === "string"))) &&
+		(candidate.excludeTools === undefined || isToolPatternList(candidate.excludeTools)) &&
 		(candidate.orchestrationChild === undefined || typeof candidate.orchestrationChild === "boolean") &&
 		(candidate.profile === undefined || (typeof candidate.profile === "string" && candidate.profile.length > 0))
 	);
