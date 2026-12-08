@@ -35,7 +35,7 @@ export const PLANNER_MODELS = [
 export const IMPLEMENTER_MODELS = {
 	sol: {
 		provider: "sub2api",
-		model: "gpt-6.2-sol",
+		model: "gpt-6.1-sol",
 		thinking: "xhigh" as ThinkingLevel,
 	},
 	luna: {

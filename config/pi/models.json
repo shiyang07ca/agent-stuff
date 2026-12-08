@@ -74,7 +74,7 @@
           }
         },
         {
-          "id": "gpt-6.2-sol",
+          "id": "gpt-6.1-sol",
           "name": "GPT-6 Sol (Sub2API)",
           "reasoning": true,
           "thinkingLevelMap": {
