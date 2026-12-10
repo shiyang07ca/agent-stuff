@@ -3,7 +3,7 @@
   "version": "1.6.0",
   "private": true,
   "scripts": {
-    "check": "node scripts/resources-smoke.mjs && node scripts/background-smoke.mjs && node scripts/review-check.mjs && node scripts/lifecycle-check.mjs"
+    "check": "node scripts/resources-smoke.mjs && node scripts/background-smoke.mjs && node scripts/review-check.mjs && node scripts/lifecycle-check.mjs && node scripts/subagent-model-check.mjs"
   },
   "description": "个人日常使用的 Pi Coding Agent 命令、技能、扩展与主题工具箱",
   "repository": {

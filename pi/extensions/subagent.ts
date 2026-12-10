@@ -540,35 +540,149 @@ function isSameOrDescendant(base: string, candidate: string): boolean {
 	return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
+function isVirtualModel(model: { api?: string } | undefined): boolean {
+	return model?.api === "pi-virtual";
+}
+
+function findKnownModel(ctx: ExtensionContext, provider: string, modelId: string): { provider: string; id: string; api?: string } | undefined {
+	const registered = ctx.modelRegistry?.find?.(provider, modelId);
+	if (registered) return registered;
+	if (ctx.model?.provider === provider && ctx.model?.id === modelId) return ctx.model;
+	return undefined;
+}
+
+function knownProviders(ctx: ExtensionContext): string[] {
+	const providers = new Set<string>();
+	for (const model of ctx.modelRegistry?.getAll?.() ?? []) {
+		if (model?.provider) providers.add(model.provider);
+	}
+	if (ctx.model?.provider) providers.add(ctx.model.provider);
+	// 按长度降序，确保 provider 自身含 "/" 时优先匹配最长前缀。
+	return [...providers].sort((a, b) => b.length - a.length);
+}
+
+function matchKnownProviderPrefix(text: string, providers: readonly string[]): { provider: string; rest: string } | undefined {
+	const lower = text.toLowerCase();
+	for (const provider of providers) {
+		const prefix = `${provider.toLowerCase()}/`;
+		if (lower.startsWith(prefix)) {
+			return { provider, rest: text.slice(provider.length + 1) };
+		}
+	}
+	return undefined;
+}
+
 function resolveModel(
 	ctx: ExtensionContext,
 	providerOverride: string | undefined,
 	modelOverride: string | undefined,
 ): { provider: string; model: string } {
-	const explicitProvider = providerOverride?.trim();
-	const explicitModel = modelOverride?.trim();
-	let provider = explicitProvider || ctx.model?.provider || "";
-	let model = explicitModel || ctx.model?.id || "";
+	const explicitProvider = providerOverride?.trim() ?? "";
+	const explicitModel = modelOverride?.trim() ?? "";
 
-	// 继承 id 中的斜杠可能属于 id 本身（例如
-	// OpenRouter 的 openai/gpt-* 模型）。只有在未单独提供 provider 时，才把显式模型解释为
-	// provider/model。若两者都给出
-	// 且前缀一致，则接受这种冗余的规范 provider/model 形式。
-	const slashIndex = explicitModel?.indexOf("/") ?? -1;
-	if (explicitModel && slashIndex > 0) {
-		const modelProvider = explicitModel.slice(0, slashIndex);
-		if (!explicitProvider) {
-			provider = modelProvider;
-			model = explicitModel.slice(slashIndex + 1);
-		} else if (explicitProvider === modelProvider) {
-			model = explicitModel.slice(slashIndex + 1);
+	// 1. 两者均缺省：完整继承父模型，绝不拆分继承 id 中的斜杠。
+	if (!explicitProvider && !explicitModel) {
+		const provider = ctx.model?.provider ?? "";
+		const model = ctx.model?.id ?? "";
+		if (!provider || !model) {
+			throw new Error("No active model. Pass both provider and model to the subagent tool.");
+		}
+		return { provider, model };
+	}
+
+	// 2. 仅传 provider：只允许与当前活跃 provider 一致时继承模型 id。
+	if (explicitProvider && !explicitModel) {
+		if (!ctx.model?.id) {
+			throw new Error(`Provider override "${explicitProvider}" requires an explicit model when no active model is set.`);
+		}
+		if (explicitProvider !== ctx.model.provider) {
+			throw new Error(
+				`Provider override "${explicitProvider}" differs from active provider "${ctx.model.provider}". Pass model explicitly.`,
+			);
+		}
+		return { provider: explicitProvider, model: ctx.model.id };
+	}
+
+	// 3. 同时传 provider 与 model：优先保留该 provider 下的精确字面 id（如 openrouter/free），
+	//    否则仅剥离一次与 provider 完全一致的冗余前缀，保留其余部分作为完整 model id。
+	if (explicitProvider && explicitModel) {
+		if (findKnownModel(ctx, explicitProvider, explicitModel)) {
+			return { provider: explicitProvider, model: explicitModel };
+		}
+		if (explicitModel.startsWith(`${explicitProvider}/`)) {
+			const stripped = explicitModel.slice(explicitProvider.length + 1).trim();
+			if (!stripped || stripped.startsWith("/") || stripped.endsWith("/")) {
+				throw new Error(`Invalid model override "${explicitModel}". Expected a non-empty model id after "${explicitProvider}/".`);
+			}
+			return { provider: explicitProvider, model: stripped };
+		}
+		if (explicitModel.startsWith("/") || explicitModel.endsWith("/")) {
+			throw new Error(`Invalid model override "${explicitModel}". Model id must not start or end with "/".`);
+		}
+		return { provider: explicitProvider, model: explicitModel };
+	}
+
+	// 4. 仅传 model（省略 provider）。
+	if (!explicitModel.includes("/")) {
+		const provider = ctx.model?.provider ?? "";
+		if (!provider) {
+			throw new Error('No active provider. Pass provider or "provider/model" to the subagent tool.');
+		}
+		return { provider, model: explicitModel };
+	}
+
+	const activeProvider = ctx.model?.provider ?? "";
+	const literalOnActive = activeProvider ? findKnownModel(ctx, activeProvider, explicitModel) : undefined;
+	const prefixMatch = matchKnownProviderPrefix(explicitModel, knownProviders(ctx));
+
+	let prefixCandidate: { provider: string; model: string; inCatalog: boolean } | undefined;
+	if (prefixMatch) {
+		const rest = prefixMatch.rest.trim();
+		if (!rest || rest.startsWith("/") || rest.endsWith("/")) {
+			if (!literalOnActive) {
+				throw new Error(`Invalid model override "${explicitModel}". Expected "provider/model" with non-empty provider and model id.`);
+			}
+		} else if (findKnownModel(ctx, prefixMatch.provider, rest)) {
+			prefixCandidate = { provider: prefixMatch.provider, model: rest, inCatalog: true };
+		} else if (findKnownModel(ctx, prefixMatch.provider, explicitModel)) {
+			// provider 自己的字面 id（例如 openrouter/free）优先于目录外猜测。
+			prefixCandidate = { provider: prefixMatch.provider, model: explicitModel, inCatalog: true };
+		} else {
+			// 已知 provider 下的目录外自定义 model id 仍可通过 CLI fallback 解析。
+			prefixCandidate = { provider: prefixMatch.provider, model: rest, inCatalog: false };
 		}
 	}
 
-	if (!provider || !model) {
-		throw new Error("No active model. Pass both provider and model to the subagent tool.");
+	if (!literalOnActive && (explicitModel.startsWith("/") || explicitModel.endsWith("/"))) {
+		throw new Error(`Invalid model override "${explicitModel}". Expected "provider/model" with non-empty provider and model id.`);
 	}
-	return { provider, model };
+
+	if (literalOnActive && prefixCandidate) {
+		const sameTarget = prefixCandidate.provider === activeProvider && prefixCandidate.model === explicitModel;
+		if (sameTarget) return { provider: activeProvider, model: explicitModel };
+		if (prefixCandidate.inCatalog) {
+			throw new Error(
+				`Ambiguous model override "${explicitModel}": matches "${activeProvider}/${explicitModel}" and "${prefixCandidate.provider}/${prefixCandidate.model}". Pass provider explicitly.`,
+			);
+		}
+		return { provider: activeProvider, model: explicitModel };
+	}
+	if (literalOnActive) return { provider: activeProvider, model: explicitModel };
+	if (prefixCandidate) return { provider: prefixCandidate.provider, model: prefixCandidate.model };
+
+	throw new Error(
+		`Cannot determine whether "${explicitModel}" is a "provider/model" override or a literal model id. Pass provider explicitly.`,
+	);
+}
+
+function assertRunnableSubagentModel(ctx: ExtensionContext, selected: { provider: string; model: string }): void {
+	const registered = ctx.modelRegistry?.find?.(selected.provider, selected.model);
+	const activeMatches = ctx.model?.provider === selected.provider && ctx.model?.id === selected.model ? ctx.model : undefined;
+	if (isVirtualModel(registered) || isVirtualModel(activeMatches)) {
+		throw new Error(
+			`Model ${selected.provider}/${selected.model} is a virtual extension model and cannot run in a subagent (--no-extensions). Pass an explicit non-virtual provider and model.`,
+		);
+	}
 }
 
 const RUN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -773,6 +887,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 		const cwd = await realpath(requestedCwd);
 		const selectedModel = previous ? { provider: previous.provider, model: previous.model }
 			: resolveModel(ctx, invocation.provider, invocation.model);
+		assertRunnableSubagentModel(ctx, selectedModel);
 		const thinking = previous?.thinking ?? invocation.thinking ?? pi.getThinkingLevel();
 		const runId = randomUUID();
 		const childSessionId = previous?.childSessionId ?? runId;
@@ -1154,7 +1269,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 			cwd: Type.Optional(Type.String({ description: "工作目录。默认为当前项目。" })),
 			provider: Type.Optional(Type.String({ description: "provider 覆盖。默认为当前 provider。" })),
 			model: Type.Optional(
-				Type.String({ description: "model id 或 provider/model 覆盖。默认为当前 model。" }),
+				Type.String({ description: "model id 或 provider/model，歧义时请传 provider" }),
 			),
 			thinking: Type.Optional(
 				StringEnum(THINKING_LEVELS, {
@@ -1168,8 +1283,8 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 				{
 					task: params.task,
 					cwd: params.cwd,
-					provider: params.provider ?? ctx.model?.provider ?? "",
-					model: params.model ?? ctx.model?.id ?? "",
+					provider: params.provider ?? "",
+					model: params.model ?? "",
 					thinking: params.thinking ?? pi.getThinkingLevel(),
 				},
 				signal,
