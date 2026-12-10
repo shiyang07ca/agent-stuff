@@ -632,11 +632,23 @@ class PiConfigTests(unittest.TestCase):
         self.assertEqual(target_file.stat().st_mode & 0o777, 0o600)
 
         target_file.unlink()
-        self.write(source_file, self.bridge_config(digest=False))
+        self.write(
+            source_file,
+            self.bridge_config(
+                digest=False,
+                acp={
+                    'usageEstimate': 'estimate',
+                    'sessionTimeoutMs': 20000,
+                    'sessionRetryOnTimeout': False,
+                    'leanAgentOptIn': True,
+                },
+            ),
+        )
         self.apply()
         disabled_digest = json.loads(target_file.read_text())
         self.assertFalse(disabled_digest['digest'])
         self.assertTrue(disabled_digest['digestMigrated'])
+        self.assertTrue(disabled_digest['acp']['leanAgentOptIn'])
         self.assertTrue(self.plan().is_no_op)
 
     def test_antigravity_bridge_validates_package_coupling_schema_and_local_target(self):
@@ -656,6 +668,8 @@ class PiConfigTests(unittest.TestCase):
             self.bridge_config(inactivityTimeoutMin=True),
             self.bridge_config(defaultModel=''),
             self.bridge_config(acp={'usageEstimate': 'estimate', 'sessionTimeoutMs': 500, 'sessionRetryOnTimeout': False}),
+            self.bridge_config(acp={'usageEstimate': 'estimate', 'sessionTimeoutMs': 20000, 'sessionRetryOnTimeout': False, 'leanAgentOptIn': 'on'}),
+            self.bridge_config(acp={'usageEstimate': 'estimate', 'sessionTimeoutMs': 20000, 'sessionRetryOnTimeout': False, 'leanAgent': True}),
             self.bridge_config(approvals={'gateMode': 'auto'}),
             {**self.bridge_config(), 'apiKey': 'SECRET'},
         ]

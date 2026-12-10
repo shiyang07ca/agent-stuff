@@ -341,12 +341,16 @@ def _validate_antigravity_bridge(bridge: dict) -> None:
     ):
         raise ValueError("Invalid Antigravity bridge approvals configuration")
     acp = bridge["acp"]
+    acp_required = {"usageEstimate", "sessionTimeoutMs", "sessionRetryOnTimeout"}
+    acp_optional = {"leanAgentOptIn"}
     if (
         not isinstance(acp, dict)
-        or set(acp) != {"usageEstimate", "sessionTimeoutMs", "sessionRetryOnTimeout"}
+        or not acp_required.issubset(acp)
+        or not set(acp).issubset(acp_required | acp_optional)
         or acp["usageEstimate"] not in {"estimate", "direct", "off"}
         or not _is_int_in_range(acp["sessionTimeoutMs"], 1000, 300_000)
         or not isinstance(acp["sessionRetryOnTimeout"], bool)
+        or ("leanAgentOptIn" in acp and not isinstance(acp["leanAgentOptIn"], bool))
     ):
         raise ValueError("Invalid Antigravity bridge acp configuration")
 
