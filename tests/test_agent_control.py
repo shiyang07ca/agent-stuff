@@ -407,7 +407,7 @@ class AuthoritativeStateTests(unittest.TestCase):
             skills,
         )
         self.assertIn(
-            {"source": "custom-skills/engineering/verify-setup", "invocation": "explicit"},
+            {"source": "custom-skills/engineering/setup-verification", "invocation": "explicit"},
             skills,
         )
         self.assertNotIn("root", config)
@@ -449,23 +449,23 @@ class AuthoritativeStateTests(unittest.TestCase):
             f"custom-skills/engineering/{name}"
             for name in (
                 "commit",
-                "project-init",
-                "discovery",
+                "init-project",
+                "clarify",
                 "spec",
-                "task-breakdown",
-                "implementation",
+                "split-tasks",
+                "implement",
                 "tdd",
-                "debugging",
+                "debug",
                 "review",
                 "simplify",
-                "architecture",
+                "architect",
                 "research",
                 "prototype",
-                "conflicts",
+                "resolve-conflicts",
                 "triage",
                 "handoff",
                 "correct",
-                "verify-setup",
+                "setup-verification",
             )
         }
         self.assertEqual(
@@ -495,7 +495,7 @@ class AuthoritativeStateTests(unittest.TestCase):
                     for skill in skills
                 ).encode()
             ).hexdigest(),
-            "99c678729348006e04ece831074a67a4f310b39f54906cac8095cbec6bdddf04",
+            "e50b1da267c954b41e625c9e7751addc12c14e6a90fbb25391142cc661cb7525",
         )
 
     def test_agent_reach_selection_uses_the_upstream_chinese_skill(self) -> None:

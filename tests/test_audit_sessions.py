@@ -538,7 +538,8 @@ class AuditSessionsTests(unittest.TestCase):
                         "timestamp": "2026-12-08T01:00:00Z",
                         "message": {
                             "role": "user",
-                            "content": '<skill name="verify-setup" location="/x">body</skill>\n/reflect',
+                            "content": '<skill name="verify-setup" location="/x">body</skill>\n'
+                            '<skill name="setup-verification" location="/y">body</skill>\n/reflect',
                         },
                     },
                     {
@@ -597,6 +598,7 @@ class AuditSessionsTests(unittest.TestCase):
                 {"explicit": 1, "runtime_path_read": 0, "repo_source_read": 0, "ambiguous": 1},
             )
             self.assertEqual(main["commands"], {"reflect": 0, "refine": 1, "reframe": 0, "sharpen": 1})
+            self.assertEqual(main["skills"]["setup-verification"]["explicit"], 1)
             self.assertEqual(main["review_work"]["total_calls"], 2)
             self.assertEqual(main["review_work"]["unique_sessions"], 1)
             self.assertEqual(main["review_work"]["by_kind"], {"change": 1, "decision": 1})

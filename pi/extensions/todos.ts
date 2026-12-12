@@ -464,18 +464,18 @@ class TodoActionMenuComponent extends Container {
 		const closed = isTodoClosed(todo.status);
 		const title = todo.title || "(untitled)";
 		const options: SelectItem[] = [
-			{ value: "view", label: "view", description: "View todo" },
-			{ value: "work", label: "work", description: "Work on todo" },
-			{ value: "refine", label: "refine", description: "Refine task" },
+			{ value: "view", label: "查看", description: "查看任务详情" },
+			{ value: "work", label: "处理", description: "开始处理任务" },
+			{ value: "refine", label: "细化", description: "细化任务要求" },
 			...(closed
-				? [{ value: "reopen", label: "reopen", description: "Reopen todo" }]
-				: [{ value: "close", label: "close", description: "Close todo" }]),
+				? [{ value: "reopen", label: "重新打开", description: "重新打开任务" }]
+				: [{ value: "close", label: "关闭", description: "关闭任务" }]),
 			...(todo.assigned_to_session
-				? [{ value: "release", label: "release", description: "Release assignment" }]
+				? [{ value: "release", label: "释放", description: "取消认领" }]
 				: []),
-			{ value: "copyPath", label: "copy path", description: "Copy absolute path to clipboard" },
-			{ value: "copyText", label: "copy text", description: "Copy title and body to clipboard" },
-			{ value: "delete", label: "delete", description: "Delete todo" },
+			{ value: "copyPath", label: "复制路径", description: "复制绝对路径到剪贴板" },
+			{ value: "copyText", label: "复制内容", description: "复制标题和正文到剪贴板" },
+			{ value: "delete", label: "删除", description: "删除任务" },
 		];
 
 		this.addChild(new DynamicBorder((s: string) => theme.fg("accent", s)));
@@ -1797,7 +1797,7 @@ export default function todosExtension(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("todos", {
-		description: "List todos from .pi/todos",
+		description: "查看和管理当前项目的待办事项。",
 		handler: async (args, ctx) => {
 			const todosDir = getTodosDir(ctx.cwd);
 			const todos = await listTodos(todosDir);

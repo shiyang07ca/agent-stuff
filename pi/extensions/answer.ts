@@ -553,12 +553,12 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.registerCommand("answer", {
-		description: "Extract questions from the last assistant message and start an interactive Q&A",
+		description: "提取上一条回复中的问题，逐个回答。",
 		handler: (_args, ctx) => answerHandler(ctx),
 	});
 
 	pi.registerShortcut("ctrl+.", {
-		description: "Extract and answer questions",
+		description: "提取并回答问题。",
 		handler: answerHandler,
 	});
 }

@@ -967,28 +967,28 @@ function shouldRegisterControlTools(pi: ExtensionAPI): boolean {
 
 export default function (pi: ExtensionAPI) {
 	pi.registerFlag(CONTROL_FLAG, {
-		description: "Enable per-session control socket under ~/.pi/session-control",
+		description: "在 ~/.pi/session-control 下启用会话控制套接字。",
 		type: "boolean",
 	});
 	pi.registerFlag(CONTROL_TARGET_FLAG, {
-		description: "Target session name or session id for startup control send",
+		description: "启动时接收消息的目标会话名或 ID。",
 		type: "string",
 	});
 	pi.registerFlag(CONTROL_SEND_MESSAGE_FLAG, {
-		description: "Message to send to --control-session at startup",
+		description: "启动时发送给 --control-session 的消息。",
 		type: "string",
 	});
 	pi.registerFlag(CONTROL_SEND_MODE_FLAG, {
-		description: "Startup send mode: steer or follow_up",
+		description: "启动时的投递方式：steer 或 follow_up。",
 		type: "string",
 		default: "steer",
 	});
 	pi.registerFlag(CONTROL_SEND_WAIT_FLAG, {
-		description: "Startup send wait mode: turn_end or message_processed",
+		description: "启动时的等待方式：turn_end 或 message_processed。",
 		type: "string",
 	});
 	pi.registerFlag(CONTROL_SEND_INCLUDE_SENDER_FLAG, {
-		description: "Include <sender_info> in startup messages (advanced; default: false)",
+		description: "启动消息是否附带 <sender_info>，默认不附带。",
 		type: "boolean",
 	});
 
@@ -1694,11 +1694,11 @@ async function maybeHandleStartupControlSend(pi: ExtensionAPI, ctx: ExtensionCon
 
 function registerControlSessionsCommand(pi: ExtensionAPI): void {
 	pi.registerCommand("control-sessions", {
-		description: "List controllable sessions (from session-control sockets)",
+		description: "列出已启用会话控制的 Pi 会话。",
 		handler: async (_args, ctx) => {
 			if (pi.getFlag(CONTROL_FLAG) !== true) {
 				if (ctx.hasUI) {
-					ctx.ui.notify("Session control not enabled (use --session-control)", "warning");
+					ctx.ui.notify("未启用会话控制，请使用 --session-control。", "warning");
 				}
 				return;
 			}

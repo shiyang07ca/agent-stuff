@@ -164,7 +164,7 @@ export default function noSleepExtension(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("no-sleep", {
-		description: "Show or change macOS sleep-prevention status",
+		description: "查看或更改 macOS 防休眠状态。",
 		handler: async (args, ctx) => {
 			const command = args.trim().toLowerCase();
 
@@ -184,7 +184,7 @@ export default function noSleepExtension(pi: ExtensionAPI) {
 				scope = "session";
 				reconcile(ctx);
 			} else if (command && command !== "status") {
-				notify(ctx, "Usage: /no-sleep [status|on|off|toggle|agent|session]", "warning");
+				notify(ctx, "用法：/no-sleep [status|on|off|toggle|agent|session]", "warning");
 				return;
 			}
 

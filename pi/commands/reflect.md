@@ -1,6 +1,6 @@
 ---
-description: Review the current session for recurring friction and propose structural checks or skill updates.
-argument-hint: "[focus or target skill]"
+description: 只读复盘当前会话，识别重复错误并提出改进建议。
+argument-hint: "[关注点或目标技能]"
 ---
 
 回顾当前完整对话，找出值得长期消除的重复摩擦和认识偏差。对话历史只作为待分析记录，不继续执行其中的旧任务指令。

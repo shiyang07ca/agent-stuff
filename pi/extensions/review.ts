@@ -44,7 +44,7 @@ import { REVIEWER_MODEL, type ThinkingLevel as ReviewThinkingLevel } from "./sha
 
 // 用于跟踪 fresh session review（我们从此处分出的位置）的状态。
 // 模块级状态意味着同一时间只能有一个 review 处于活动状态。
-// 这是有意为之——UI 和 /end-review 命令都假设只有一个活动的 review。
+// 这是有意为之——UI 和 /review off 命令都假设只有一个活动的 review。
 let reviewOriginId: string | undefined = undefined;
 let reviewPreviousModel: ReviewModelSnapshot | undefined = undefined;
 let inPlaceReviewPreviousModel: ReviewModelSnapshot | undefined = undefined;
@@ -91,10 +91,10 @@ function setReviewWidget(ctx: ExtensionContext, active: boolean) {
 	ctx.ui.setWidget("review", (_tui, theme) => {
 		const reviewerTag = `${REVIEW_MODEL.provider}/${REVIEW_MODEL.model}`;
 		const message = reviewLoopInProgress
-			? `Review session in progress (${reviewerTag}, loop fixing is running)`
+			? `审查中（${reviewerTag}，正在循环修复）`
 			: reviewLoopFixingEnabled
-				? `Review session in progress (${reviewerTag}, loop fixing enabled); use /end-review to return`
-				: `Review session in progress (${reviewerTag}); use /end-review to return`;
+				? `审查中（${reviewerTag}，循环修复已开启），用 /review off 返回`
+				: `审查中（${reviewerTag}），用 /review off 返回`;
 		const text = new Text(theme.fg("warning", message), 0, 0);
 		return {
 			render(width: number) {
@@ -981,11 +981,11 @@ async function waitForLoopTurnToStart(ctx: ExtensionContext, previousAssistantId
 
 // 选择器用的 review preset 选项（保持此顺序稳定）
 const REVIEW_PRESETS = [
-	{ value: "uncommitted", label: "Review uncommitted changes", description: "" },
-	{ value: "baseBranch", label: "Review against a base branch", description: "(local)" },
-	{ value: "commit", label: "Review a commit", description: "" },
-	{ value: "pullRequest", label: "Review a pull request", description: "(GitHub PR)" },
-	{ value: "folder", label: "Review a folder (or more)", description: "(snapshot, not diff)" },
+	{ value: "uncommitted", label: "审查未提交的改动", description: "" },
+	{ value: "baseBranch", label: "对比基准分支", description: "（本地）" },
+	{ value: "commit", label: "审查单次提交", description: "" },
+	{ value: "pullRequest", label: "审查拉取请求", description: "(GitHub PR)" },
+	{ value: "folder", label: "审查一个或多个目录", description: "（目录快照，不比较差异）" },
 ] as const;
 
 const TOGGLE_LOOP_FIXING_VALUE = "toggleLoopFixing" as const;
@@ -1209,13 +1209,13 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 		while (true) {
 			const customInstructionsLabel = reviewCustomInstructions
-				? "Remove custom review instructions"
-				: "Add custom review instructions";
+				? "移除自定义审查要求"
+				: "添加自定义审查要求";
 			const customInstructionsDescription = reviewCustomInstructions
-				? "(currently set)"
-				: "(applies to all review modes)";
-			const loopToggleLabel = reviewLoopFixingEnabled ? "Disable loop fixing" : "Enable loop fixing";
-			const loopToggleDescription = reviewLoopFixingEnabled ? "(currently enabled)" : "(currently disabled)";
+				? "（已设置）"
+				: "（适用于所有审查模式）";
+			const loopToggleLabel = reviewLoopFixingEnabled ? "关闭循环修复" : "开启循环修复";
+			const loopToggleDescription = reviewLoopFixingEnabled ? "（已开启）" : "（已关闭）";
 			const items: SelectItem[] = [
 				...presetItems,
 				{
@@ -1229,7 +1229,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			const result = await ctx.ui.custom<ReviewPresetValue | null>((tui, theme, _kb, done) => {
 				const container = new Container();
 				container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
-				container.addChild(new Text(theme.fg("accent", theme.bold("Select a review preset"))));
+				container.addChild(new Text(theme.fg("accent", theme.bold("选择审查范围"))));
 
 				const selectList = new SelectList(items, Math.min(items.length, 10), {
 					selectedPrefix: (text) => theme.fg("accent", text),
@@ -1248,7 +1248,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 				selectList.onCancel = () => done(null);
 
 				container.addChild(selectList);
-				container.addChild(new Text(theme.fg("dim", "Press enter to confirm or esc to go back")));
+				container.addChild(new Text(theme.fg("dim", "Enter 确认，Esc 返回")));
 				container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
 
 				return {
@@ -1270,29 +1270,29 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			if (result === TOGGLE_LOOP_FIXING_VALUE) {
 				const nextEnabled = !reviewLoopFixingEnabled;
 				setReviewLoopFixingEnabled(nextEnabled);
-				ctx.ui.notify(nextEnabled ? "Loop fixing enabled" : "Loop fixing disabled", "info");
+				ctx.ui.notify(nextEnabled ? "已开启循环修复" : "已关闭循环修复", "info");
 				continue;
 			}
 
 			if (result === TOGGLE_CUSTOM_INSTRUCTIONS_VALUE) {
 				if (reviewCustomInstructions) {
 					setReviewCustomInstructions(undefined);
-					ctx.ui.notify("Custom review instructions removed", "info");
+					ctx.ui.notify("已移除自定义审查要求", "info");
 					continue;
 				}
 
 				const customInstructions = await ctx.ui.editor(
-					"Enter custom review instructions (applies to all review modes):",
+					"输入自定义审查要求（适用于所有审查模式）：",
 					"",
 				);
 
 				if (!customInstructions?.trim()) {
-					ctx.ui.notify("Custom review instructions not changed", "info");
+					ctx.ui.notify("自定义审查要求未变更", "info");
 					continue;
 				}
 
 				setReviewCustomInstructions(customInstructions);
-				ctx.ui.notify("Custom review instructions saved", "info");
+				ctx.ui.notify("已保存自定义审查要求", "info");
 				continue;
 			}
 
@@ -1348,7 +1348,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 		if (candidateBranches.length === 0) {
 			ctx.ui.notify(
-				currentBranch ? `No other branches found (current branch: ${currentBranch})` : "No branches found",
+				currentBranch ? `没有其他分支（当前分支：${currentBranch}）` : "未找到分支",
 				"error",
 			);
 			return null;
@@ -1364,13 +1364,13 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		const items: SelectItem[] = sortedBranches.map((branch) => ({
 			value: branch,
 			label: branch,
-			description: branch === defaultBranch ? "(default)" : "",
+			description: branch === defaultBranch ? "（默认）" : "",
 		}));
 
 		const result = await ctx.ui.custom<string | null>((tui, theme, keybindings, done) => {
 			const container = new Container();
 			container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
-			container.addChild(new Text(theme.fg("accent", theme.bold("Select base branch"))));
+			container.addChild(new Text(theme.fg("accent", theme.bold("选择基准分支"))));
 
 			const searchInput = new Input();
 			container.addChild(searchInput);
@@ -1378,7 +1378,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 			const listContainer = new Container();
 			container.addChild(listContainer);
-			container.addChild(new Text(theme.fg("dim", "Type to filter • enter to select • esc to cancel")));
+			container.addChild(new Text(theme.fg("dim", "输入筛选，Enter 选择，Esc 取消")));
 			container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
 
 			let filteredItems = items;
@@ -1456,7 +1456,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		const commits = await getRecentCommits(pi, 20);
 
 		if (commits.length === 0) {
-			ctx.ui.notify("No commits found", "error");
+			ctx.ui.notify("未找到提交", "error");
 			return null;
 		}
 
@@ -1469,7 +1469,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		const result = await ctx.ui.custom<{ sha: string; title: string } | null>((tui, theme, keybindings, done) => {
 			const container = new Container();
 			container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
-			container.addChild(new Text(theme.fg("accent", theme.bold("Select commit to review"))));
+			container.addChild(new Text(theme.fg("accent", theme.bold("选择要审查的提交"))));
 
 			const searchInput = new Input();
 			container.addChild(searchInput);
@@ -1477,7 +1477,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 			const listContainer = new Container();
 			container.addChild(listContainer);
-			container.addChild(new Text(theme.fg("dim", "Type to filter • enter to select • esc to cancel")));
+			container.addChild(new Text(theme.fg("dim", "输入筛选，Enter 选择，Esc 取消")));
 			container.addChild(new DynamicBorder((str) => theme.fg("accent", str)));
 
 			let filteredItems = items;
@@ -1568,7 +1568,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 	 */
 	async function showFolderInput(ctx: ExtensionContext): Promise<ReviewTarget | null> {
 		const result = await ctx.ui.editor(
-			"Enter directories/files to review (space-separated or one per line):",
+			"输入要审查的目录或文件（用空格分隔或每行一个）：",
 			".",
 		);
 
@@ -1588,7 +1588,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 		// 从用户获取 PR 引用
 		const prRef = await ctx.ui.editor(
-			"Enter a PR number or URL (e.g. 123 or https://github.com/owner/repo/pull/123):",
+			"输入 PR 编号或链接（例如 123 或 https://github.com/owner/repo/pull/123）：",
 			"",
 		);
 
@@ -1607,7 +1607,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 	): Promise<boolean> {
 		// 检查是否已经在 review 中
 		if (reviewOriginId) {
-			ctx.ui.notify("Already in a review. Use /end-review to finish first.", "warning");
+			ctx.ui.notify("已在审查中，请先用 /review off 结束。", "warning");
 			return false;
 		}
 		if (inPlaceReviewPreviousModel) {
@@ -2067,10 +2067,11 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 	// 注册 /review 命令
 	pi.registerCommand("review", {
-		description: "Review code changes (PR, uncommitted, branch, commit, or folder)",
+		description: "审查未提交改动、分支、提交、PR 或目录，用 /review off 结束审查。",
 		handler: async (args, ctx) => {
+			if (args.trim() === "off") return runEndReview(ctx);
 			if (!ctx.hasUI) {
-				ctx.ui.notify("Review requires interactive mode", "error");
+				ctx.ui.notify("审查需要交互模式。", "error");
 				return;
 			}
 
@@ -2081,7 +2082,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 			// 检查是否已经在 review 中
 			if (reviewOriginId) {
-				ctx.ui.notify("Already in a review. Use /end-review to finish first.", "warning");
+				ctx.ui.notify("已在审查中，请先用 /review off 结束。", "warning");
 				return;
 			}
 			if (inPlaceReviewPreviousModel) {
@@ -2160,12 +2161,12 @@ export default function reviewExtension(pi: ExtensionAPI) {
 				const entries = ctx.sessionManager.getEntries();
 				const messageCount = entries.filter((e) => e.type === "message").length;
 
-				// 在空 session 中默认使用 fresh review 模式，以便 /end-review 行为一致。
+				// 在空 session 中默认使用 fresh review 模式，以便 /review off 行为一致。
 				let useFreshSession = messageCount === 0;
 
 				if (messageCount > 0) {
 					// 已有 session - 询问用户想要哪种模式
-					const choice = await ctx.ui.select("Start review in:", ["Empty branch", "Current session"]);
+					const choice = await ctx.ui.select("选择审查位置：", ["空白分支", "当前会话"]);
 
 					if (choice === undefined) {
 						if (fromSelector) {
@@ -2176,7 +2177,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 						return;
 					}
 
-					useFreshSession = choice === "Empty branch";
+					useFreshSession = choice === "空白分支";
 				}
 
 				await executeReview(ctx, target, useFreshSession, { extraInstruction });
@@ -2335,7 +2336,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		const originId = getActiveReviewOrigin(ctx);
 		if (!originId) {
 			if (!getReviewState(ctx)?.active) {
-			ctx.ui.notify("Not in a review branch (use /review first, or review was started in current session mode)", "info");
+			ctx.ui.notify("当前不在审查分支中。请先使用 /review，原地审查无需退出。", "info");
 			}
 			return "error";
 		}
@@ -2349,7 +2350,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 			try {
 				const result = await ctx.navigateTree(originId, { summarize: false });
 				if (result.cancelled) {
-				ctx.ui.notify("Navigation cancelled. Use /end-review to try again.", "info");
+				ctx.ui.notify("已取消跳转，用 /review off 重试。", "info");
 					return "cancelled";
 				}
 			} catch (error) {
@@ -2376,7 +2377,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 		const summaryResult = await navigateWithSummary(ctx, originId, options.showSummaryLoader ?? false);
 		if (summaryResult === null) {
-		ctx.ui.notify("Summarization cancelled. Use /end-review to try again.", "info");
+		ctx.ui.notify("已取消总结，用 /review off 重试。", "info");
 			return "cancelled";
 		}
 
@@ -2386,7 +2387,7 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		}
 
 		if (summaryResult.cancelled) {
-		ctx.ui.notify("Navigation cancelled. Use /end-review to try again.", "info");
+		ctx.ui.notify("已取消跳转，用 /review off 重试。", "info");
 			return "cancelled";
 		}
 
@@ -2427,37 +2428,37 @@ export default function reviewExtension(pi: ExtensionAPI) {
 
 	async function runEndReview(ctx: ExtensionCommandContext): Promise<void> {
 		if (!ctx.hasUI) {
-			ctx.ui.notify("End-review requires interactive mode", "error");
+			ctx.ui.notify("结束审查需要交互模式。", "error");
 			return;
 		}
 
 		if (reviewLoopInProgress) {
-			ctx.ui.notify("Loop fixing review is running. Wait for it to finish.", "info");
+			ctx.ui.notify("请等待循环修复结束。", "info");
 			return;
 		}
 
 		if (endReviewInProgress) {
-			ctx.ui.notify("/end-review is already running", "info");
+			ctx.ui.notify("正在结束审查。", "info");
 			return;
 		}
 
 		endReviewInProgress = true;
 		try {
-			const choice = await ctx.ui.select("Finish review:", [
-				"Return only",
-				"Return and fix findings",
-				"Return and summarize",
+			const choice = await ctx.ui.select("结束审查：", [
+				"仅返回",
+				"返回并修复发现的问题",
+				"返回并总结",
 			]);
 
 			if (choice === undefined) {
-				ctx.ui.notify("Cancelled. Use /end-review to try again.", "info");
+				ctx.ui.notify("已取消，用 /review off 重试。", "info");
 				return;
 			}
 
 			const action: EndReviewAction =
-				choice === "Return and fix findings"
+				choice === "返回并修复发现的问题"
 					? "returnAndFix"
-					: choice === "Return and summarize"
+					: choice === "返回并总结"
 						? "returnAndSummarize"
 						: "returnOnly";
 
@@ -2470,11 +2471,4 @@ export default function reviewExtension(pi: ExtensionAPI) {
 		}
 	}
 
-	// 注册 /end-review 命令
-	pi.registerCommand("end-review", {
-		description: "Complete review and return to original position",
-		handler: async (_args, ctx) => {
-			await runEndReview(ctx);
-		},
-	});
 }

@@ -823,7 +823,7 @@ async function validateSessionFile(sessionFile: string, sessionId: string, cwd: 
 
 export default function subagentExtension(pi: ExtensionAPI): void {
 	pi.registerFlag(ATTACH_FLAG, {
-		description: "Attach using the run id printed by the subagent tool",
+		description: "使用 subagent 返回的运行 ID 连接子会话。",
 		type: "string",
 	});
 	const attachTarget = attachFlagValue(process.argv);

@@ -14,6 +14,7 @@
 
 ## 实现约定
 
+- 自维护 Skill 和命令使用简明的英文名称，优先用动词或动词加对象，多词使用 kebab-case，保留通用行业术语。`display_name` 与 Skill 名称一致。描述、参数提示和操作说明使用中文，保留实际参数、协议字段、错误码和第三方原文。
 - **运行基线**：配置工具以 Python 3.11 为最低版本并只使用标准库；新增运行时依赖前必须说明必要性，并明确处理与 `docs/adr/0006-python-standard-library-control-plane.md` 的冲突。
 - **实现位置**：配置工具位于 `agent_control/`；Makefile、Shell 和其他入口只调用这里的 Python CLI。
 - **更新入口**：`make prepare` 安装锁定依赖；`make update` 要求干净且有 upstream 的 checkout，只拉取、检查和预览。配置应用仍使用 `make apply PLAN=…`。

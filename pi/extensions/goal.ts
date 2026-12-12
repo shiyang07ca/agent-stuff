@@ -850,13 +850,13 @@ export default function goalExtension(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("goal", {
-		description: "Set or view the goal for a long-running task",
+		description: "设置或查看长期任务目标。",
 		getArgumentCompletions: (prefix: string) => {
 			const items = [
-				{ value: "--auto ", label: "--auto", description: "auto-resume after service quota resets" },
-				{ value: "clear", label: "clear", description: "clear the current goal" },
-				{ value: "pause", label: "pause", description: "pause the current goal" },
-				{ value: "resume", label: "resume", description: "resume the current goal" },
+				{ value: "--auto ", label: "--auto", description: "服务额度恢复后自动续跑" },
+				{ value: "clear", label: "clear", description: "清除当前目标" },
+				{ value: "pause", label: "pause", description: "暂停当前目标" },
+				{ value: "resume", label: "resume", description: "继续当前目标" },
 			];
 			const filtered = items.filter((item) => item.value.startsWith(prefix.trimStart()));
 			return filtered.length > 0 ? filtered : null;
@@ -865,7 +865,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 			const trimmed = args.trim();
 			if (!trimmed) {
 				const snapshot = currentGoalSnapshot();
-				showGoalMessage(snapshot ? goalSummary(snapshot) : "Usage: /goal [--auto] <objective>\n\nNo goal is currently set.");
+				showGoalMessage(snapshot ? goalSummary(snapshot) : "用法：/goal [--auto] <目标>\n\n当前没有设置目标。");
 				updateStatus(ctx);
 				return;
 			}
@@ -901,7 +901,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 			const autoResume = /^--auto(?:\s|$)/i.test(trimmed);
 			const objectiveInput = autoResume ? trimmed.replace(/^--auto(?:\s+|$)/i, "") : args;
 			if (!autoResume && trimmed.startsWith("--")) {
-				showGoalMessage(`Unknown goal option: ${trimmed.split(/\s+/, 1)[0]}\n\nUsage: /goal [--auto] <objective>`);
+				showGoalMessage(`未知目标选项：${trimmed.split(/\s+/, 1)[0]}\n\n用法：/goal [--auto] <目标>`);
 				return;
 			}
 

@@ -91,7 +91,7 @@ type BackgroundToolResult = {
 };
 
 const taskTarget = Type.String({
-	description: "Task name, full UUID, or unique UUID prefix. Names select the active run, otherwise the latest run.",
+	description: "任务名、完整 UUID 或唯一前缀。按名称优先选择活动任务，否则选择最近一次运行。",
 	minLength: 1,
 	maxLength: 64,
 });
@@ -417,11 +417,11 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "background_list",
 		label: "List background tasks",
-		description: "List current project background tasks, including other Pi instances. Defaults to active tasks and latest failures; history includes all runs with commands and working directories for starting again.",
+		description: "列出当前项目各 Pi 实例的后台任务，默认显示活动任务和最近失败。包含历史时返回全部运行及其命令和工作目录。",
 		promptSnippet: "查看 background 任务状态",
 		annotations: { readOnlyHint: true },
 		executionMode: "sequential",
-		parameters: Type.Object({ history: Type.Optional(Type.Boolean({ description: "Include all past runs. Defaults to false." })) }),
+		parameters: Type.Object({ history: Type.Optional(Type.Boolean({ description: "是否包含全部历史，默认不包含。" })) }),
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			if (signal?.aborted) throw new Error("Background task query was cancelled.");
 			const allTasks = await api(ctx).list();
@@ -488,7 +488,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("background", {
-		description: "Manage background tasks: panel, history, start, logs, stop, clean.",
+		description: "查看和管理后台任务、历史记录与日志。",
 		getArgumentCompletions(prefix) {
 			const match = /^(logs|stop|clean)\s+(.*)$/.exec(prefix);
 			const values = match

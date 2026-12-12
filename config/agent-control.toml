@@ -69,11 +69,11 @@ source = "vendors/obsidian-skills/skills/obsidian-markdown"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/project-init"
+source = "custom-skills/engineering/init-project"
 invocation = "implicit"
 
 [[skills]]
-source = "custom-skills/engineering/discovery"
+source = "custom-skills/engineering/clarify"
 invocation = "implicit"
 
 [[skills]]
@@ -81,11 +81,11 @@ source = "custom-skills/engineering/spec"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/task-breakdown"
+source = "custom-skills/engineering/split-tasks"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/implementation"
+source = "custom-skills/engineering/implement"
 invocation = "implicit"
 
 [[skills]]
@@ -93,7 +93,7 @@ source = "custom-skills/engineering/tdd"
 invocation = "implicit"
 
 [[skills]]
-source = "custom-skills/engineering/debugging"
+source = "custom-skills/engineering/debug"
 invocation = "implicit"
 
 [[skills]]
@@ -105,7 +105,7 @@ source = "custom-skills/engineering/simplify"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/architecture"
+source = "custom-skills/engineering/architect"
 invocation = "explicit"
 
 [[skills]]
@@ -117,7 +117,7 @@ source = "custom-skills/engineering/prototype"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/conflicts"
+source = "custom-skills/engineering/resolve-conflicts"
 invocation = "explicit"
 
 [[skills]]
@@ -133,7 +133,7 @@ source = "custom-skills/engineering/correct"
 invocation = "explicit"
 
 [[skills]]
-source = "custom-skills/engineering/verify-setup"
+source = "custom-skills/engineering/setup-verification"
 invocation = "explicit"
 
 [[skills]]

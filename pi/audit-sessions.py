@@ -48,7 +48,7 @@ PUBLIC_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-TRACKED_SKILLS: tuple[str, ...] = ("correct", "verify-setup")
+TRACKED_SKILLS: tuple[str, ...] = ("correct", "verify-setup", "setup-verification")
 
 TRACKED_COMMAND_SIGNATURES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("reflect", ("/reflect", "回顾当前完整对话，找出值得长期消除的重复摩擦和认识偏差")),

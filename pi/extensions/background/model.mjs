@@ -36,5 +36,5 @@ export function parseCommand(args) {
 	if (start) return { action: "start", name: start[1], command: start[2] };
 	const action = /^(logs|stop|clean)\s+(\S+)$/.exec(input);
 	if (action) return { action: action[1], target: action[2] };
-	throw new Error("Usage: /background [history | start [<name> <command>] | logs <target> | stop <target> | clean <target>]");
+	throw new Error("用法：/background [history | start [<名称> <命令>] | logs <目标> | stop <目标> | clean <目标>]");
 }

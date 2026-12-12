@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const COARSE_ALIASES = new Set(["big", "b", "coarse"]);
-const NEXT_USAGE = "Usage: /next [1-20] [big|b|coarse], e.g. /next, /next 3, /next big 3";
+const NEXT_USAGE = "用法：/next [1-20] [big|b|coarse]，例如 /next、/next 3、/next big 3";
 
 export type NextArguments = {
 	count: number | undefined;
@@ -114,7 +114,7 @@ export default function workflowShortcuts(pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("next", {
-		description: "Summarize the current state, list necessary next steps, and identify the best action",
+		description: "根据当前进展推荐下一步行动。",
 		async handler(args, ctx) {
 			const prompt = buildNextPrompt(args);
 			if (!prompt) {
@@ -129,14 +129,14 @@ export default function workflowShortcuts(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("discuss", {
-		description: "Discuss options, tradeoffs, and risks before acting; make no changes",
+		description: "只读讨论方案、权衡和风险，给出明确推荐。",
 		async handler(args) {
 			pi.sendUserMessage(buildDiscussPrompt(args), { deliverAs: "followUp" });
 		},
 	});
 
 	pi.registerCommand("recap", {
-		description: "回顾全局，或用 --since-me 查看上次输入后的变化与待决事项",
+		description: "回顾全局，或用 --since-me 查看上次输入后的变化与待决事项。",
 		async handler(args, ctx) {
 			const offset = SINCE_ME.test(args.trim()) ? userOffset(ctx) : undefined;
 			pi.sendUserMessage(buildRecapPrompt(args, offset), { deliverAs: "followUp" });

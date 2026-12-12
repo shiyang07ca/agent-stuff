@@ -1310,7 +1310,7 @@ function applyEditor(pi: ExtensionAPI, ctx: ExtensionContext) {
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("mode", {
-		description: "Select prompt mode",
+		description: "选择模型模式。",
 		handler: async (args, ctx) => {
 			const tokens = args
 				.split(/\s+/)
@@ -1352,14 +1352,14 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerShortcut("ctrl+shift+m", {
-		description: "Select prompt mode",
+		description: "选择模型模式。",
 		handler: async (ctx) => {
 			await selectModeUI(pi, ctx);
 		},
 	});
 
 	pi.registerShortcut("ctrl+space", {
-		description: "Cycle prompt mode",
+		description: "切换到下一个模型模式。",
 		handler: async (ctx) => {
 			await cycleMode(pi, ctx, 1);
 		},

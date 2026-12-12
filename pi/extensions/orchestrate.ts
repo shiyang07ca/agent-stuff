@@ -745,7 +745,7 @@ export default function orchestrateExtension(pi: ExtensionAPI): void {
 	};
 
 	pi.registerCommand("orchestrate", {
-		description: "Enable, disable, or inspect the session-level orchestration mode",
+		description: "开启、关闭或查看当前会话的编排模式。",
 		getArgumentCompletions: () => ["off", "status"].map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
 			const command = args.trim().toLowerCase();
@@ -761,7 +761,7 @@ export default function orchestrateExtension(pi: ExtensionAPI): void {
 				showStatus(pi, ctx, mode.enabled, draining);
 				return;
 			}
-			ctx.ui.notify("Usage: /orchestrate | /orchestrate off | /orchestrate status", "warning");
+			ctx.ui.notify("用法：/orchestrate | /orchestrate off | /orchestrate status", "warning");
 		},
 	});
 

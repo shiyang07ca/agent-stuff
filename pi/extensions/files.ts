@@ -46,7 +46,7 @@ export default function filesExtension(pi: ExtensionAPI): void {
 		} finally { controller.abort(); active = undefined; }
 	};
 
-	pi.registerCommand("files", { description: "Browse project files, preview changes, and quote source lines", handler: (_args, ctx) => browse(ctx) });
-	pi.registerShortcut("ctrl+shift+o", { description: "Browse project files", handler: browse });
+	pi.registerCommand("files", { description: "浏览项目文件、预览变更并引用源码。", handler: (_args, ctx) => browse(ctx) });
+	pi.registerShortcut("ctrl+shift+o", { description: "浏览项目文件、预览变更并引用源码。", handler: browse });
 	pi.on("session_shutdown", () => active?.abort());
 }

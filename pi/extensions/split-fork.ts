@@ -93,10 +93,10 @@ async function createForkedSession(ctx: ExtensionCommandContext): Promise<string
 
 export default function (pi: ExtensionAPI): void {
 	pi.registerCommand("split-fork", {
-		description: "Fork this session into a new pi process in a right-hand Ghostty split. Usage: /split-fork [optional prompt]",
+		description: "在 macOS Ghostty 右侧分屏中分叉会话，启动新的 Pi 进程。用法：/split-fork [提示词]",
 		handler: async (args, ctx) => {
 			if (process.platform !== "darwin") {
-				ctx.ui.notify("/split-fork currently requires macOS (Ghostty AppleScript).", "warning");
+				ctx.ui.notify("/split-fork 需要 macOS 和 Ghostty AppleScript。", "warning");
 				return;
 			}
 

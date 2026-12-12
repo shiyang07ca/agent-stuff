@@ -1,6 +1,6 @@
 ---
-description: Turn a rough idea into a clear, executable plan through a short interview.
-argument-hint: "[idea or proposal]"
+description: 通过短轮次访谈，将想法整理为可执行计划，不实施。
+argument-hint: "[想法或方案]"
 ---
 
 扮演规划访谈者，把一个粗略想法或方案梳理成清晰、可执行的计划。

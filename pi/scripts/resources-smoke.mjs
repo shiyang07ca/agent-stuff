@@ -37,10 +37,20 @@ try {
   assert.deepEqual(skills.map(s => s.name).sort(), ["native-web-search", "pi-share", "summarize", "update-changelog"]);
   assert.ok(skills.every(s => !s.disableModelInvocation));
   assert.deepEqual(prompts.map(p => p.name).sort(), ["explain", "onboard", "plan", "refine", "reflect"]);
-  const commands = extensions.extensions.flatMap(e => [...e.commands.keys()]);
+  const registered = extensions.extensions.flatMap(e => [...e.commands.values()]);
+  for (const command of [...registered, ...prompts]) assert.match(command.description, /\p{Script=Han}/u, command.name);
+  for (const prompt of prompts) assert.match(prompt.argumentHint, /\p{Script=Han}/u, prompt.name);
+  const commands = registered.map(command => command.name);
   const names = [...commands, ...prompts.map(p => p.name)];
   assert.equal(new Set(names).size, names.length, "Duplicate package command");
-  for (const name of ["orchestrate", "next", "discuss", "recap"]) assert.ok(commands.includes(name));
+  for (const name of ["orchestrate", "next", "discuss", "recap", "usage", "review"]) assert.ok(commands.includes(name));
+  for (const retired of ["session-breakdown", "end-review"]) assert.ok(!commands.includes(retired));
+  const review = registered.find(command => command.name === "review");
+  const notices = [];
+  const ctxNoUI = { hasUI: false, ui: { notify: message => notices.push(message) } };
+  await review.handler(" off ", ctxNoUI);
+  await review.handler("branch off", ctxNoUI);
+  assert.deepEqual(notices, ["结束审查需要交互模式。", "审查需要交互模式。"]);
   assert.equal(themes.length, 3);
   const runtime = await ModelRuntime.create({
     modelsPath: join(shared, "models.json"),

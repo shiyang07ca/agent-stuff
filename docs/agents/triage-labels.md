@@ -30,4 +30,4 @@
 
 延后、取消不等于完成前置任务；只有依赖交付与明确条件满足，或有依据移除依赖后才能继续。`无` 不扩大已有授权。
 
-调整字段含义时同步 [任务读写规则](task-tracker.md) 和消费这些字段的 Skill。旧格式按 [迁移说明](../../custom-skills/engineering/project-init/references/task-workflow.md) 结合实际记录判断，不把缺少进度当作尚未开始。
+调整字段含义时同步 [任务读写规则](task-tracker.md) 和消费这些字段的 Skill。旧格式按 [迁移说明](../../custom-skills/engineering/init-project/references/task-workflow.md) 结合实际记录判断，不把缺少进度当作尚未开始。

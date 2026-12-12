@@ -1,6 +1,6 @@
 ---
-description: Get a quick overview of a project's purpose and architecture.
-argument-hint: "[topic, module, or path]"
+description: 快速了解项目的业务目标、架构和关键实现。
+argument-hint: "[主题、模块或路径]"
 ---
 
 带我快速入手以下对象，介绍它的业务或用途、主要架构和关键流程：

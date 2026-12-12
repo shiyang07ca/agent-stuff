@@ -1,5 +1,5 @@
 /**
- * /session-breakdown
+ * /usage
  *
  * 交互式 TUI，递归分析 ~/.pi/agent/sessions（*.jsonl），展示最近 7/30/90 天的：
  * - 每日 session 数
@@ -1645,7 +1645,7 @@ class BreakdownComponent implements Component {
 		lines.push(truncateToWidth(header, width));
 		lines.push(
 			truncateToWidth(
-				dim(`←/→ range · ↑/↓ view · tab metric · p providers (${this.splitProviders ? "split" : "grouped"}) · q to close`),
+				dim(`←/→ 时间范围 · ↑/↓ 视图 · Tab 指标 · p 供应商（${this.splitProviders ? "分开" : "合并"}） · q 关闭`),
 				width,
 			),
 		);
@@ -1715,8 +1715,8 @@ class BreakdownComponent implements Component {
 }
 
 export default function sessionBreakdownExtension(pi: ExtensionAPI) {
-	pi.registerCommand("session-breakdown", {
-		description: "Interactive breakdown of last 7/30/90 days of ~/.pi session usage (sessions/messages/tokens + cost by model)",
+	pi.registerCommand("usage", {
+		description: "按模型查看最近 7、30 或 90 天的会话、消息、Token 和费用统计。",
 		handler: async (_args, ctx: ExtensionContext) => {
 			if (!ctx.hasUI) {
 				// 非交互回退：仅发送通知。
@@ -1793,7 +1793,7 @@ export default function sessionBreakdownExtension(pi: ExtensionAPI) {
 			});
 
 			if (!data) {
-			ctx.ui.notify(aborted ? "Cancelled" : "Failed to analyze sessions", aborted ? "info" : "error");
+			ctx.ui.notify(aborted ? "已取消" : "会话统计失败", aborted ? "info" : "error");
 				return;
 			}
 

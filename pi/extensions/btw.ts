@@ -1039,7 +1039,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("btw", {
-		description: "Open a simple BTW side-chat popover. `/btw <text>` asks immediately, `/btw` opens the side thread.",
+		description: "打开旁路对话，附带问题时直接提问。",
 		handler: async (args, ctx) => {
 			const question = args.trim();
 
