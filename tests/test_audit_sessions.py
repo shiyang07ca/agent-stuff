@@ -552,6 +552,12 @@ class AuditSessionsTests(unittest.TestCase):
                     },
                     {
                         "type": "message",
+                        "id": "refine",
+                        "timestamp": "2026-12-08T01:01:01Z",
+                        "message": {"role": "user", "content": "只读分析并重写下面的任务，不执行任务本身"},
+                    },
+                    {
+                        "type": "message",
                         "id": "a1",
                         "timestamp": "2026-12-08T01:02:00Z",
                         "message": {
@@ -590,7 +596,7 @@ class AuditSessionsTests(unittest.TestCase):
                 main["skills"]["verify-setup"],
                 {"explicit": 1, "runtime_path_read": 0, "repo_source_read": 0, "ambiguous": 1},
             )
-            self.assertEqual(main["commands"], {"reflect": 0, "reframe": 0, "sharpen": 1})
+            self.assertEqual(main["commands"], {"reflect": 0, "refine": 1, "reframe": 0, "sharpen": 1})
             self.assertEqual(main["review_work"]["total_calls"], 2)
             self.assertEqual(main["review_work"]["unique_sessions"], 1)
             self.assertEqual(main["review_work"]["by_kind"], {"change": 1, "decision": 1})

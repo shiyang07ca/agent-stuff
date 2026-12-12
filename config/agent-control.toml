@@ -1,20 +1,6 @@
 [governance]
 implicit_budget = 25
-
-[[governance.trigger_groups]]
-name = "visual-content"
-limit = 1
-skills = [
-    "baoyu-diagram",
-]
-
-[[governance.trigger_groups]]
-name = "markdown-content"
-limit = 2
-skills = [
-    "baoyu-url-to-markdown",
-    "obsidian-markdown",
-]
+trigger_groups = []
 
 [[skills]]
 source = "custom-skills/teach"

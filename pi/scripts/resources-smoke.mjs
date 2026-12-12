@@ -31,9 +31,17 @@ try {
   for (const result of [loader.getSkills(), loader.getPrompts(), loader.getThemes()]) {
     assert.deepEqual(result.diagnostics, [], "Resource diagnostics");
   }
-  assert.equal(loader.getSkills().skills.length, 5);
-  assert.equal(loader.getPrompts().prompts.length, 6);
-  assert.equal(loader.getThemes().themes.length, 3);
+  const skills = loader.getSkills().skills;
+  const prompts = loader.getPrompts().prompts;
+  const themes = loader.getThemes().themes;
+  assert.deepEqual(skills.map(s => s.name).sort(), ["native-web-search", "pi-share", "summarize", "update-changelog"]);
+  assert.ok(skills.every(s => !s.disableModelInvocation));
+  assert.deepEqual(prompts.map(p => p.name).sort(), ["explain", "onboard", "plan", "refine", "reflect"]);
+  const commands = extensions.extensions.flatMap(e => [...e.commands.keys()]);
+  const names = [...commands, ...prompts.map(p => p.name)];
+  assert.equal(new Set(names).size, names.length, "Duplicate package command");
+  for (const name of ["orchestrate", "next", "discuss", "recap"]) assert.ok(commands.includes(name));
+  assert.equal(themes.length, 3);
   const runtime = await ModelRuntime.create({
     modelsPath: join(shared, "models.json"),
     authPath: join(root, "auth.json"),
@@ -55,6 +63,48 @@ try {
     assert.ok(runtime.getModel(provider, modelId), `Missing model ${provider}/${modelId} for mode ${name} in modes.json`);
   }
   const jiti = createJiti(import.meta.url, { interopDefault: true });
+  const shortcuts = await jiti.import(join(packageRoot, "extensions/workflow-shortcuts.ts"));
+  const handlers = new Map();
+  let prompt;
+  shortcuts.default({
+    on: (name, fn) => handlers.set(name, fn),
+    registerCommand: (name, command) => handlers.set(name, command.handler),
+    sendUserMessage(text, options) {
+      assert.equal(options.deliverAs, "followUp");
+      prompt = text;
+    },
+  });
+  const branch = [];
+  const ctx = {
+    hasPendingMessages: () => false,
+    sessionManager: { getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null },
+  };
+  const recap = (args = "--since-me") => handlers.get("recap")(args, ctx);
+  const input = (source, text) => {
+    handlers.get("input")({ source, text }, ctx);
+    branch.push({ type: "message", id: String(branch.length), message: { role: "user", content: [{ type: "text", text }] } });
+  };
+  input("interactive", "private request");
+  await recap("--since-me changes");
+  assert.match(prompt, /倒数第 1 条/);
+  assert.ok(prompt.endsWith("changes") && !prompt.includes("private request"));
+  input("extension", prompt);
+  input("extension", "continue");
+  await recap();
+  assert.match(prompt, /倒数第 3 条/);
+  await recap("--since-me-too");
+  assert.ok(prompt.includes("全局上下文") && prompt.endsWith("--since-me-too"));
+  await handlers.get("recap")("--since-me", { ...ctx, hasPendingMessages: () => true });
+  assert.match(prompt, /无法确认/);
+  branch.push({ id: "compact", type: "compaction" });
+  await recap();
+  assert.match(prompt, /无法确认/);
+  input("interactive", "after compaction");
+  await recap();
+  assert.match(prompt, /倒数第 1 条/);
+  handlers.get("session_start")();
+  await recap();
+  assert.match(prompt, /无法确认/);
   const roleModels = await jiti.import(join(packageRoot, "extensions/shared/model-roles.ts"));
   const configuredRoles = roleModels.allConfiguredRoleModels();
   assert.ok(configuredRoles.length > 0, "Shared role model configuration must declare at least one model");
@@ -64,7 +114,7 @@ try {
       `Missing role model ${ref.provider}/${ref.model} from extensions/shared/model-roles.ts`,
     );
   }
-  console.log(`PASS: ${expected.length} extensions, 5 skills, 6 prompts, 3 themes, ${configuredRoles.length} role models and configured models load with Pi; no network or user state.`);
+  console.log(`PASS: ${expected.length} extensions, ${skills.length} skills, ${prompts.length} prompts, ${themes.length} themes, ${configuredRoles.length} role models and configured models load with Pi; no network or user state.`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

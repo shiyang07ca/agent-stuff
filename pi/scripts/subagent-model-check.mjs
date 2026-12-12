@@ -111,14 +111,22 @@ try {
 		const parentDir = join(agentDir, "tmux-subagents", sessionId);
 		const ctx = createCtx(activeModel, sessionId, models);
 		execCalls.length = 0;
+		let failure;
 		await assert.rejects(
 			() => subagentTool.execute("tc-1", { task: "smoke task", ...params }, undefined, undefined, ctx),
-			new RegExp(TMUX_STOP_MARKER),
+			(error) => {
+				failure = error.message;
+				return failure.includes(TMUX_STOP_MARKER);
+			},
 		);
 		assert.deepEqual(execCalls, [["tmux", ["-V"]]], "Must stop cleanly at tmux -V probe");
 		const runs = await readdir(parentDir);
 		assert.equal(runs.length, 1, "Expected exactly one run directory");
 		const runDir = join(parentDir, runs[0]);
+		assert.ok(failure.includes(`Run ID: ${runs[0]}`));
+		assert.ok(failure.includes(`State: ${join(runDir, "state.json")}`));
+		assert.match(failure, /Stop confirmed: yes/);
+		assert.doesNotMatch(failure, /Result: /, "A failed startup has no result file");
 		const spec = JSON.parse(await readFile(join(runDir, "spec.json"), "utf8"));
 		const launch = await readFile(join(runDir, "launch.sh"), "utf8");
 		assert.equal(spec.provider, expected.provider, `spec.provider mismatch for ${JSON.stringify(params)}`);

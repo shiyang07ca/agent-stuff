@@ -46,17 +46,16 @@ Prompt commands 位于 [`commands`](commands)：
 - [`/explain`](commands/explain.md)：临时讲解助手。解释当前卡点、公式、截图、Anki 卡片、文档或代码，支持自然追问；不主动组织课程或保存学习进度。例如：`/explain 为什么标准化要除以标准差？`。也可以附上材料或文件路径；不带参数时结合当前对话确定解释对象。后续直接说“没懂”“举个例子”或“展开推导”即可，无需重复调用。
 - [`/onboard`](commands/onboard.md)：只读快速入门。无参数时介绍当前工程的业务与主要架构；有参数时只介绍指定的主题、模块或路径及必要背景，例如：`/onboard 权限和数据模型`、`/onboard extensions/orchestration`。
 - [`/plan`](commands/plan.md)：规划访谈模式。先检查项目，再通过短轮次问题把粗略想法整理为可执行计划；只规划，不实施。
-- [`/sharpen`](commands/sharpen.md)：任务深化重写。先用白话复述真实目标与约束，再从专家关注点、一手材料、方法工具和客观证据四个角度深化问题并重写提示词；只重写，不直接执行。
-- [`/reframe`](commands/reframe.md)：领域概念重述。从当前代码和描述出发梳理核心专业术语、真实出处及相邻领域解法，再用准确概念改写问题描述。
-- [`/reflect`](commands/reflect.md)：会话复盘。默认只读回顾当前对话中的纠正、试错与漏检，优先拆出结构化防呆建议，再给出必要的规则或技能最小修订草案。
+- [`/refine`](commands/refine.md)：合并原 `/sharpen` 与 `/reframe`。只读改写任务，按需辨析术语、查证跨领域解法及其局限，不执行原任务。
+- [`/reflect`](commands/reflect.md)：只读复盘，给出重复错误的证据和改进草案。实施需要另行授权。
 
 ### workflow 快捷命令
 
 [`workflow-shortcuts.ts`](extensions/workflow-shortcuts.ts) 提供三个中文 workflow 命令，实现参考 [dannote/dot-pi](https://github.com/dannote/dot-pi/blob/master/extensions/workflow-shortcuts.ts)：
 
 - `/next [1-20] [big|b|coarse]`：简述当前状态并给出下一步。未指定数量时列出 1 至 5 个必要步骤；指定数量时严格按数量输出。`big`、`b` 和 `coarse` 使用粗粒度工作块，也接受 `/next 3 big`。
-- `/discuss [主题]`：在行动前核实必要事实，讨论选项、权衡和风险，并给出明确推荐；只允许读取和查询，不修改、提交或推送。
-- `/recap [关注点]`：从整个会话恢复原始目标、当前状态、决策、未完成事项、计划变化和最佳下一步；默认不调用工具。
+- `/discuss [主题]`：只读讨论选项、权衡和风险。要求挑战方案时先找反例、替代解释与最小验证方法。
+- `/recap [--since-me] [关注点]`：默认回顾全局，不调用工具。`--since-me` 回顾上次可确认的交互输入之后的变化，保留更早仍待用户决定的事项。重载、压缩、模板展开或其他原因导致起点不明时退回全局。
 
 这三个命令在 Pi 空闲时立即执行；运行启动中或执行中调用时，作为 follow-up 排队，在当前运行结束后执行。
 
@@ -66,15 +65,14 @@ Prompt commands 位于 [`commands`](commands)：
 | --- | --- |
 | 方案有多个选项，想先权衡风险再动手 | `/discuss` |
 | 想法还粗糙，需要短轮次问答收敛成可执行计划 | `/plan` |
-| 方向已定，但想提高问题深度、找一手材料和客观验证方式 | `/sharpen` |
-| 知道想做什么，但缺少准确专业术语或相邻领域成熟解法 | `/reframe` |
+| 想改写任务、补充客观验证方式或查证专业术语 | `/refine` |
+| 想知道离开后有什么变化、还要决定什么 | `/recap --since-me` |
 | 会话中反复踩坑，想把摩擦转成结构检查或技能修订 | `/reflect` |
 
 ## 技能（Skills）
 
-本仓库保留以下 5 个技能，位于 [`skills`](skills)。每个技能都包含一个中文 `SKILL.md`，复杂技能还会附带辅助脚本。
+Pi 专属技能位于 [`skills`](skills)。编排模式直接使用 `/orchestrate`，见[使用与排障](docs/orchestration.md)。
 
-- [`orchestration`](skills/orchestration)：说明 `/orchestrate` 会话级编排模式、角色化委派、验收和高风险终审规则。
 - [`native-web-search`](skills/native-web-search)：跟随当前 `provider` 和 `model` 调用原生网页搜索；兼容 Sub2API standalone search，并可回退到 OpenAI Responses hosted search。
 - [`pi-share`](skills/pi-share)：加载并解析 Pi 分享链接中的会话记录。
 - [`summarize`](skills/summarize)：把 URL 或本地文档转换为 Markdown，并可生成聚焦摘要。
@@ -120,7 +118,7 @@ Pi extensions 位于 [`extensions`](extensions)：
 
 子任务排队、运行、取消清理或停止未确认时，当前主 session 只放行 `read`、`grep`、`find`、`ls`、`inspect_worktree`、`antigravity`（桥接回放工具）、编排工具和声明 `annotations.readOnlyHint: true` 的工具，其他工具（含 MCP、codemode）和 Pi 用户 shell 命令会在执行前被阻止。编排工具为 `exposure: "model-only"`，codemode 脚本不能调用。活动子任务期间关闭编排或切换 model 时，写保护保留到子任务确认停止。服务缺失时委派明确失败，写入也保守阻止。受理后的执行和取消由服务负责，取消须等待停止确认；重新加载会根据已记录的 PID identity 和 tmux pane 状态保守恢复已停止的旧记录，仍有活动进程时继续阻止。保护不是跨 session 锁或文件沙箱，`files` 只是范围约定，同一 worktree 不得同时运行其他写入者。编排只增量管理 `delegate_investigation`、`delegate_implementation`、`continue_implementation` 和冲突的通用 `subagent`，`review_work` 与 `inspect_worktree` 在普通会话和编排模式中保持可用；关闭时恢复启用前设置，即使原 model 不可用也会保持关闭。
 
-运行目录保存 `state.json`、`activity.json`、`spec.json`、`session.json` 和本次 `result.json`，保留最终 pane、原始报告及 child session JSONL 路径；tmux 通过短启动命令执行运行目录脚本，运行期间支持观察和 attach，结束后删除 session。正常运行结束不等于实现完成或工程验收通过，只有最终 assistant 正常结束时运行状态才可为 `completed`；报告缺少有效 status 时为 `unconfirmed`，parent session 核对实际 diff、验证命令及退出码后独立验收。高风险或用户要求时独立终审，无有效 `VERDICT` 明确失败。不自动切换 model、重试或增加费用统计。具体边界见 [编排规则](skills/orchestration/SKILL.md)。
+运行状态、报告和验收分别判断。失败后先确认进程停止，再核对已有产物与工作树。详见[编排模式：使用与排障](docs/orchestration.md)。
 
 扩展修改不会自动应用到已运行会话，待其任务结束后再手动 `/reload`。
 

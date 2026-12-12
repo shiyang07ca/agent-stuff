@@ -475,7 +475,6 @@ function partialText(details: RunDetails): string {
 		details.startedAt && Date.now() - (details.lastToolAt ?? details.startedAt) >= 5 * 60_000
 			? "No tool has completed in over 5 minutes; the agent may still be reasoning or waiting, which does not prove it is stuck." : undefined,
 		details.statePath ? `State: ${details.statePath}` : undefined,
-		details.resultPath ? `Result: ${details.resultPath}` : undefined,
 		details.role ? `Role: ${details.role}` : undefined,
 		`Attach: ${details.attachCommand}`,
 		`Capture: ${details.captureCommand}`,
@@ -499,7 +498,7 @@ function resultText(details: RunDetails): string {
 		`Model: ${details.provider}/${details.model} (${details.thinking})`,
 		`Stop confirmed: ${details.stopConfirmed === true ? "yes" : "no"}`,
 		details.statePath ? `State: ${details.statePath}` : undefined,
-		details.resultPath ? `Result: ${details.resultPath}` : undefined,
+		details.resultPath && existsSync(details.resultPath) ? `Result: ${details.resultPath}` : undefined,
 		details.cleanupWarning ? `tmux cleanup warning: ${details.cleanupWarning}` : undefined,
 	].filter((line): line is string => line !== undefined);
 	if (details.sessionFile) lines.push(`Child session: ${details.sessionFile}`);
@@ -1145,9 +1144,6 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 						stopConfirmed: true,
 					});
 
-					if (childResult.status === "failed" && !spec.orchestrationChild) {
-						throw new Error(resultText(details));
-					}
 					return {
 						content: [{ type: "text", text: resultText(details) }],
 						details,
@@ -1185,7 +1181,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 							...(spec.orchestrationChild ? { error: String(error) } : { output: String(error) }),
 						});
 					} catch (cleanupError) {
-						const reason = `Stop is unconfirmed: ${String(cleanupError)}. Check ${statePath}`;
+						const reason = `${String(error)}\nStop is unconfirmed: ${String(cleanupError)}. Check ${statePath}`;
 						queue.block(reason);
 						await save("failed", {
 							stopConfirmed: false,
@@ -1193,7 +1189,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 						}).catch(() => {});
 						throw new Error(reason);
 					}
-					throw new Error(`${String(error)}\nStop confirmed. Check ${statePath} and the worktree before retrying.`);
+					throw error;
 				}
 		}).catch(async (error): Promise<SubagentRunResult> => {
 			if (details.status === "queued") await save(signal?.aborted ? "cancelled" : "failed", {
@@ -1213,7 +1209,13 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 				}
 				return { content: [{ type: "text", text: resultText(details) }], details };
 			}
-			throw error;
+			throw new Error(resultText({ ...details, output: String(error) }), { cause: error });
+		}).then(result => {
+			// 已经停止并交回报告的失败不需要再次取消或清理进程。
+			if (!spec.orchestrationChild && result.details.status === "failed") {
+				throw new Error(resultText(result.details));
+			}
+			return result;
 		});
 	};
 
@@ -1337,7 +1339,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 				text += `\n\n${visible.map((line) => theme.fg("toolOutput", line)).join("\n")}`;
 				if (!expanded && outputLines.length > visible.length) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
 			}
-			if (!running && details.resultPath) text += `\n  ${theme.fg("dim", `Result: ${details.resultPath}`)}`;
+			if (!running && details.resultPath && existsSync(details.resultPath)) text += `\n  ${theme.fg("dim", `Result: ${details.resultPath}`)}`;
 			if (!running && details.cleanupWarning) text += `\n  ${theme.fg("warning", `tmux cleanup: ${details.cleanupWarning}`)}`;
 			return new Text(text, 0, 0);
 		},

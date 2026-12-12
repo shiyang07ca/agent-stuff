@@ -52,6 +52,7 @@ TRACKED_SKILLS: tuple[str, ...] = ("correct", "verify-setup")
 
 TRACKED_COMMAND_SIGNATURES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("reflect", ("/reflect", "回顾当前完整对话，找出值得长期消除的重复摩擦和认识偏差")),
+    ("refine", ("/refine", "只读分析并重写下面的任务")),
     ("reframe", ("/reframe", "从当前真实代码、相关文件和原始描述出发")),
     ("sharpen", ("/sharpen", "在开始执行前，先把当前任务变深")),
 )

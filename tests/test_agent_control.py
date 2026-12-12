@@ -441,6 +441,8 @@ class AuthoritativeStateTests(unittest.TestCase):
         )
 
         sources = {skill["source"] for skill in skills}
+        self.assertIn("vendors/baoyu-skills/skills/baoyu-diagram", sources)
+        self.assertIn("vendors/baoyu-skills/skills/baoyu-url-to-markdown", sources)
         self.assertFalse(any(source.startswith("vendors/mattpocock-skills/") for source in sources))
         self.assertNotIn("vendors/mattpocock-skills", (ROOT / ".gitmodules").read_text())
         expected_engineering = {
