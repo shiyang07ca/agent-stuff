@@ -14,7 +14,8 @@
     "sub2api/gpt-6-luna",
     "sub2api/gpt-6.3-astra",
     "sub2api/gpt-6.1-sol",
-    "deepseek/deepseek-flash"
+    "deepseek/deepseek-flash",
+    "self-hosted-qwen4/default"
   ],
   "tuiMode": "fullscreen",
   "showHardwareCursor": true,

@@ -103,6 +103,22 @@ Codex、Claude 和 Pi 的全局指令入口均指向 `global/AGENTS.md`。已有
 
 文件不存在时使用仓库地址。该文件只允许顶层 `providers`，每个 provider 只允许 `baseUrl`；地址须为非空 HTTP(S) URL，不能含凭据、查询参数或片段。覆盖结果会出现在 `make plan` 的 Pi 文件差异和指纹中，格式或取值错误会阻断 plan、doctor 和 apply。`validate` 与 `make check` 不读取这份本机配置。认证仍写入本机 `auth.json`。
 
+### 自托管 Qwen4 测试模型
+
+`config/pi/models.json` 定义了 `self-hosted-qwen4/default`，对应 AtomicChat Qwen4-35B-A3B Uncensored v6 的 AD-Q5_K_M，使用 llama.cpp 的 OpenAI Chat Completions 接口。它已加入可选模型列表，默认模型保持不变。
+
+共享配置使用回环示例地址 `127.0.0.1:8000`。使用其他服务时，在上述本机配置的 `providers` 中为 `self-hosted-qwen4` 设置实际 `baseUrl`（含 `/v1`）。地址变化时只更新本机配置并重新预览、应用。
+
+按上述 plan/apply 流程应用后，运行：
+
+```bash
+pi --provider self-hosted-qwen4 --model default --api-key EMPTY --thinking off
+```
+
+仅在服务无需鉴权时使用占位值 `EMPTY`。要在普通 Pi 会话中通过 `/model` 选择该模型，可运行 `pi auth login self-hosted-qwen4 --api-key` 并按提示输入占位值。认证信息仅保存在本机。
+
+配置声明支持文本和图像输入，窗口为 1M，单次最大输出为 8192 tokens，默认关闭思考。实际能力以服务端为准。
+
 ## web-browser 本机注册
 
 macOS 上启用 `web-browser` 技能后，`make plan` 会展示 Edge 和 Chrome 的 Native Messaging 注册、启动入口、权限及具体内容差异，并打印稳定的扩展加载目录：

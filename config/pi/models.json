@@ -25,6 +25,34 @@
         }
       ]
     },
+    "self-hosted-qwen4": {
+      "name": "自托管 Qwen4",
+      "baseUrl": "http://127.0.0.1:8000/v1",
+      "api": "openai-completions",
+      "authHeader": false,
+      "models": [
+        {
+          "id": "default",
+          "name": "Qwen4-35B-A3B Uncensored AD-Q5_K_M",
+          "reasoning": false,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 8192,
+          "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": false,
+            "maxTokensField": "max_tokens"
+          },
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    },
     "sub2api": {
       "name": "Sub2API (ChatGPT)",
       "baseUrl": "http://127.0.0.1:8080/v1",
