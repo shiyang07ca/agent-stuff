@@ -100,7 +100,7 @@ Pi extensions 位于 [`extensions`](extensions)：
 - [`no-sleep.ts`](extensions/no-sleep.ts)：在 macOS 上通过 `caffeinate` 防止 Agent 运行时休眠。
 - [`notify.ts`](extensions/notify.ts)：Agent 完成并等待输入时发送终端桌面通知。
 - [`prompt-editor.ts`](extensions/prompt-editor.ts)：`/mode`、`ctrl+shift+m` 和 `ctrl+space` 模型模式选择器。
-- [`review.ts`](extensions/review.ts)：`/review` 与 `/end-review`，审查未提交变更、分支、commit、PR 或目录 snapshot；进入审查时自动切换到 [`extensions/shared/model-roles.ts`](extensions/shared/model-roles.ts) 定义的 `REVIEWER_MODEL`（默认 `sub2api/gpt-6-astra`，`high`），目标模型不可用或未认证时报错中止，`/end-review`、循环修复返回阶段及原地审查结束时自动还原原模型与思考强度。
+- [`review.ts`](extensions/review.ts)：`/review` 与 `/end-review`，审查未提交变更、分支、commit、PR 或目录 snapshot；进入审查时自动使用 [`extensions/shared/model-roles.ts`](extensions/shared/model-roles.ts) 中 `REVIEWER_MODEL` 指定的模型和思考强度，目标模型不可用或未认证时报错中止，`/end-review`、循环修复返回阶段及原地审查结束时自动还原原模型与思考强度。
 - [`session-breakdown.ts`](extensions/session-breakdown.ts)：以 TUI 查看最近 7、30、90 天的会话、token、模型和费用统计。
 - [`split-fork.ts`](extensions/split-fork.ts)：在 macOS Ghostty 右侧新建 split，并 fork 当前会话。
 - [`subagent.ts`](extensions/subagent.ts)：通过 tmux 串行运行一个可观察、运行期间可重新 attach 的 Pi subagent；结束后保留状态、结果和子会话记录并删除 tmux 会话。

@@ -12,7 +12,7 @@
   "enabledModels": [
     "4router/claude-opus-5-5",
     "sub2api/gpt-6-luna",
-    "sub2api/gpt-6-astra",
+    "sub2api/gpt-6.3-astra",
     "sub2api/gpt-6.1-sol",
     "deepseek/deepseek-flash"
   ],

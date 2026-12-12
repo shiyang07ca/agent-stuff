@@ -14,8 +14,8 @@
     },
     "dev": {
       "provider": "sub2api",
-      "modelId": "gpt-6.1-sol",
-      "thinkingLevel": "xhigh"
+      "modelId": "gpt-6.3-astra",
+      "thinkingLevel": "medium"
     }
   }
 }

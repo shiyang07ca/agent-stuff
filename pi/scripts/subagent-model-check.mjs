@@ -31,19 +31,20 @@ delete process.env.PI_MONTE_ORCHESTRATION_CHILD;
 
 const TMUX_STOP_MARKER = "TEST_STOP_BEFORE_TMUX";
 
+// Synthetic IDs: keep prefix collisions and shared names independent of runtime configuration.
 const CATALOG = [
-	{ provider: "antigravity", id: "claude-opus-5-5", api: "pi-virtual" },
-	{ provider: "antigravity", id: "gemini-4-neon", api: "pi-virtual" },
-	{ provider: "sub2api", id: "gpt-6-astra", api: "openai-responses" },
-	{ provider: "sub2api", id: "gpt-6.1-sol", api: "openai-responses" },
-	{ provider: "4router", id: "claude-opus-5-5", api: "anthropic-messages" },
-	{ provider: "openrouter", id: "openai/gpt-5", api: "openai-completions" },
-	{ provider: "openrouter", id: "openai/gpt-6", api: "openai-completions" },
-	{ provider: "openrouter", id: "anthropic/claude-sonnet", api: "openai-completions" },
-	{ provider: "openrouter", id: "openrouter/free", api: "openai-completions" },
-	{ provider: "openai", id: "gpt-6", api: "openai-responses" },
-	{ provider: "corp/gw", id: "org/custom-v1", api: "openai-completions" },
-	{ provider: "corp", id: "plain-v1", api: "openai-completions" },
+	{ provider: "virtual", id: "shared-model", api: "pi-virtual" },
+	{ provider: "virtual", id: "virtual-only", api: "pi-virtual" },
+	{ provider: "direct", id: "model-a", api: "openai-responses" },
+	{ provider: "direct", id: "model-b", api: "openai-responses" },
+	{ provider: "native", id: "shared-model", api: "anthropic-messages" },
+	{ provider: "gateway", id: "vendor/parent", api: "openai-completions" },
+	{ provider: "gateway", id: "vendor/child", api: "openai-completions" },
+	{ provider: "gateway", id: "other/literal", api: "openai-completions" },
+	{ provider: "gateway", id: "gateway/free", api: "openai-completions" },
+	{ provider: "vendor", id: "child", api: "openai-responses" },
+	{ provider: "corp/gw", id: "org/custom", api: "openai-completions" },
+	{ provider: "corp", id: "plain", api: "openai-completions" },
 ];
 
 function createModelRegistry(models = CATALOG) {
@@ -156,98 +157,98 @@ try {
 		});
 	}
 
-	const agyOpus = CATALOG[0];
-	const agyGemini = CATALOG[1];
-	const routerClaude = CATALOG[4];
-	const orGpt5 = CATALOG[5];
+	const virtualShared = CATALOG[0];
+	const virtualOnly = CATALOG[1];
+	const nativeShared = CATALOG[4];
+	const gatewayParent = CATALOG[5];
 
-	// 1. Primary bug fix: parent on antigravity, tool called with model="sub2api/gpt-6-astra" only.
-	await runToolExpectResolved(agyOpus, { model: "sub2api/gpt-6-astra" }, { provider: "sub2api", model: "gpt-6-astra" });
+	// 1. Primary bug fix: parent on virtual, tool called with model="direct/model-a" only.
+	await runToolExpectResolved(virtualShared, { model: "direct/model-a" }, { provider: "direct", model: "model-a" });
 
 	// 2. Explicit provider + model separately.
-	await runToolExpectResolved(agyOpus, { provider: "sub2api", model: "gpt-6-astra" }, { provider: "sub2api", model: "gpt-6-astra" });
+	await runToolExpectResolved(virtualShared, { provider: "direct", model: "model-a" }, { provider: "direct", model: "model-a" });
 
 	// 3. Redundant matching prefix stripped once.
-	await runToolExpectResolved(agyOpus, { provider: "sub2api", model: "sub2api/gpt-6-astra" }, { provider: "sub2api", model: "gpt-6-astra" });
+	await runToolExpectResolved(virtualShared, { provider: "direct", model: "direct/model-a" }, { provider: "direct", model: "model-a" });
 
 	// 4. Inherited model ID containing "/" stays intact (no splitting on inherited model).
-	await runToolExpectResolved(orGpt5, {}, { provider: "openrouter", model: "openai/gpt-5" });
+	await runToolExpectResolved(gatewayParent, {}, { provider: "gateway", model: "vendor/parent" });
 
-	// 5. Explicit provider + model ID containing "/" from different prefix (OpenRouter).
-	await runToolExpectResolved(agyOpus, { provider: "openrouter", model: "openai/gpt-6" }, { provider: "openrouter", model: "openai/gpt-6" });
+	// 5. Explicit provider + model ID containing "/" from different prefix (gateway).
+	await runToolExpectResolved(virtualShared, { provider: "gateway", model: "vendor/child" }, { provider: "gateway", model: "vendor/child" });
 
-	// 6. Explicit provider + literal provider-prefixed model ID (openrouter/free) is NOT stripped.
-	await runToolExpectResolved(agyOpus, { provider: "openrouter", model: "openrouter/free" }, { provider: "openrouter", model: "openrouter/free" });
+	// 6. Explicit provider + literal provider-prefixed model ID (gateway/free) is NOT stripped.
+	await runToolExpectResolved(virtualShared, { provider: "gateway", model: "gateway/free" }, { provider: "gateway", model: "gateway/free" });
 
-	// 7. Model-only "openrouter/free" resolves to openrouter's literal ID even from another provider.
-	await runToolExpectResolved(agyOpus, { model: "openrouter/free" }, { provider: "openrouter", model: "openrouter/free" });
+	// 7. Model-only "gateway/free" resolves to gateway's literal ID even from another provider.
+	await runToolExpectResolved(virtualShared, { model: "gateway/free" }, { provider: "gateway", model: "gateway/free" });
 
 	// 8. Model-only "provider/org/model" preserves inner slashes.
-	await runToolExpectResolved(agyOpus, { model: "openrouter/openai/gpt-6" }, { provider: "openrouter", model: "openai/gpt-6" });
+	await runToolExpectResolved(virtualShared, { model: "gateway/vendor/child" }, { provider: "gateway", model: "vendor/child" });
 
 	// 9. Provider containing "/" matches longest known provider prefix ("corp/gw" over "corp").
-	await runToolExpectResolved(agyOpus, { model: "corp/gw/org/custom-v1" }, { provider: "corp/gw", model: "org/custom-v1" });
+	await runToolExpectResolved(virtualShared, { model: "corp/gw/org/custom" }, { provider: "corp/gw", model: "org/custom" });
 
-	// 10. Model-only literal ID on active provider when no competing provider has that model ("anthropic/claude-sonnet" on openrouter).
-	await runToolExpectResolved(orGpt5, { model: "anthropic/claude-sonnet" }, { provider: "openrouter", model: "anthropic/claude-sonnet" });
+	// 10. Model-only literal ID on active provider when no competing provider has that model ("other/literal" on gateway).
+	await runToolExpectResolved(gatewayParent, { model: "other/literal" }, { provider: "gateway", model: "other/literal" });
 
-	// 11. Model-only ambiguous between active provider literal ID ("openrouter" + "openai/gpt-6") and known provider ("openai" + "gpt-6") -> error.
-	await runToolExpectRejected(orGpt5, { model: "openai/gpt-6" }, /Ambiguous model override/);
+	// 11. Model-only ambiguous between active provider literal ID ("gateway" + "vendor/child") and known provider ("vendor" + "child") -> error.
+	await runToolExpectRejected(gatewayParent, { model: "vendor/child" }, /Ambiguous model override/);
 
 	// 12. Whitespace-only overrides behave as omitted (inherit active non-virtual model).
-	await runToolExpectResolved(orGpt5, { provider: "   ", model: "  " }, { provider: "openrouter", model: "openai/gpt-5" });
+	await runToolExpectResolved(gatewayParent, { provider: "   ", model: "  " }, { provider: "gateway", model: "vendor/parent" });
 
 	// 13. Provider override matching active provider inherits active model ID verbatim.
-	await runToolExpectResolved(orGpt5, { provider: "openrouter" }, { provider: "openrouter", model: "openai/gpt-5" });
+	await runToolExpectResolved(gatewayParent, { provider: "gateway" }, { provider: "gateway", model: "vendor/parent" });
 
 	// 14. Provider override differing from active provider without explicit model -> rejected.
-	await runToolExpectRejected(routerClaude, { provider: "sub2api" }, /differs from active provider.*Pass model explicitly/);
+	await runToolExpectRejected(nativeShared, { provider: "direct" }, /differs from active provider.*Pass model explicitly/);
 
 	// 15. Malformed leading/trailing slashes rejected cleanly.
-	await runToolExpectRejected(agyOpus, { model: "sub2api/" }, /Invalid model override/);
-	await runToolExpectRejected(agyOpus, { model: "sub2api/   " }, /Invalid model override/);
-	await runToolExpectRejected(agyOpus, { model: "/gpt-6-astra" }, /Invalid model override/);
-	await runToolExpectRejected(agyOpus, { provider: "sub2api", model: "sub2api/" }, /Invalid model override/);
+	await runToolExpectRejected(virtualShared, { model: "direct/" }, /Invalid model override/);
+	await runToolExpectRejected(virtualShared, { model: "direct/   " }, /Invalid model override/);
+	await runToolExpectRejected(virtualShared, { model: "/model-a" }, /Invalid model override/);
+	await runToolExpectRejected(virtualShared, { provider: "direct", model: "direct/" }, /Invalid model override/);
 
 	// 16. Unrecognized prefix/id when provider omitted -> rejected asking for explicit provider.
-	await runToolExpectRejected(agyOpus, { model: "unknown-vendor/custom-1" }, /Pass provider explicitly/);
+	await runToolExpectRejected(virtualShared, { model: "unknown-vendor/custom-1" }, /Pass provider explicitly/);
 
 	// 17. Unlisted custom model ID under a known provider is preserved (Pi CLI fallback channel).
-	await runToolExpectResolved(agyOpus, { model: "sub2api/unlisted-custom-id" }, { provider: "sub2api", model: "unlisted-custom-id" });
-	await runToolExpectResolved(agyOpus, { provider: "sub2api", model: "unlisted-custom-id" }, { provider: "sub2api", model: "unlisted-custom-id" });
+	await runToolExpectResolved(virtualShared, { model: "direct/unlisted-custom-id" }, { provider: "direct", model: "unlisted-custom-id" });
+	await runToolExpectResolved(virtualShared, { provider: "direct", model: "unlisted-custom-id" }, { provider: "direct", model: "unlisted-custom-id" });
 
 	// 18. No active model: fails when omitted, succeeds when explicit provider+model or provider/model given.
 	await runToolExpectRejected(undefined, {}, /No active model/);
-	await runToolExpectResolved(undefined, { provider: "sub2api", model: "gpt-6-astra" }, { provider: "sub2api", model: "gpt-6-astra" });
-	await runToolExpectResolved(undefined, { model: "sub2api/gpt-6-astra" }, { provider: "sub2api", model: "gpt-6-astra" });
+	await runToolExpectResolved(undefined, { provider: "direct", model: "model-a" }, { provider: "direct", model: "model-a" });
+	await runToolExpectResolved(undefined, { model: "direct/model-a" }, { provider: "direct", model: "model-a" });
 
 	// 19. Virtual extension model (api === "pi-virtual") rejected before mkdir/tmux (inherited and explicit).
-	await runToolExpectRejected(agyGemini, {}, /virtual extension model/);
-	await runToolExpectRejected(routerClaude, { model: "antigravity/claude-opus-5-5" }, /virtual extension model/);
+	await runToolExpectRejected(virtualOnly, {}, /virtual extension model/);
+	await runToolExpectRejected(nativeShared, { model: "virtual/shared-model" }, /virtual extension model/);
 
 	// 20. SUBAGENT_SERVICE_CHANNEL path: empty provider + provider/model works, and virtual model is rejected before mkdir/tmux.
 	{
 		const sessionId = randomUUID();
 		const parentDir = join(agentDir, "tmux-subagents", sessionId);
-		const ctx = createCtx(agyOpus, sessionId);
+		const ctx = createCtx(virtualShared, sessionId);
 		execCalls.length = 0;
 		await assert.rejects(
-			() => runService({ task: "service task", provider: "", model: "sub2api/gpt-6.1-sol", thinking: "medium" }, ctx),
+			() => runService({ task: "service task", provider: "", model: "direct/model-b", thinking: "medium" }, ctx),
 			new RegExp(TMUX_STOP_MARKER),
 		);
 		const runs = await readdir(parentDir);
 		assert.equal(runs.length, 1);
 		const spec = JSON.parse(await readFile(join(parentDir, runs[0], "spec.json"), "utf8"));
-		assert.equal(spec.provider, "sub2api");
-		assert.equal(spec.model, "gpt-6.1-sol");
+		assert.equal(spec.provider, "direct");
+		assert.equal(spec.model, "model-b");
 	}
 	{
 		const sessionId = randomUUID();
 		const parentDir = join(agentDir, "tmux-subagents", sessionId);
-		const ctx = createCtx(routerClaude, sessionId);
+		const ctx = createCtx(nativeShared, sessionId);
 		execCalls.length = 0;
 		await assert.rejects(
-			() => runService({ task: "service virtual", provider: "antigravity", model: "gemini-4-neon", thinking: "medium" }, ctx),
+			() => runService({ task: "service virtual", provider: "virtual", model: "virtual-only", thinking: "medium" }, ctx),
 			/virtual extension model/,
 		);
 		assert.equal(execCalls.length, 0);
@@ -308,8 +309,8 @@ try {
 
 	{
 		const sessionId = randomUUID();
-		const { prevRunId, parentDir, sessionFile } = await writeContinuationFixture(sessionId, "sub2api", "gpt-6-astra");
-		const ctx = createCtx(agyOpus, sessionId);
+		const { prevRunId, parentDir, sessionFile } = await writeContinuationFixture(sessionId, "direct", "model-a");
+		const ctx = createCtx(virtualShared, sessionId);
 		execCalls.length = 0;
 		// orchestrationChild failures inside queue.run settle with status="failed" and details.error.
 		const result = await runService({ continueRunId: prevRunId, task: "follow up" }, ctx);
@@ -320,16 +321,16 @@ try {
 		assert.equal(runs.length, 1);
 		const spec = JSON.parse(await readFile(join(parentDir, runs[0], "spec.json"), "utf8"));
 		const launch = await readFile(join(parentDir, runs[0], "launch.sh"), "utf8");
-		assert.equal(spec.provider, "sub2api");
-		assert.equal(spec.model, "gpt-6-astra");
+		assert.equal(spec.provider, "direct");
+		assert.equal(spec.model, "model-a");
 		assert.equal(spec.thinking, "high");
 		assert.equal(spec.sessionFile, sessionFile);
 		assert.ok(launch.includes(`'--session' '${sessionFile}'`), `continuation launch.sh must pass --session: ${launch}`);
 	}
 	{
 		const sessionId = randomUUID();
-		const { prevRunId, parentDir } = await writeContinuationFixture(sessionId, "antigravity", "gemini-4-neon");
-		const ctx = createCtx(routerClaude, sessionId);
+		const { prevRunId, parentDir } = await writeContinuationFixture(sessionId, "virtual", "virtual-only");
+		const ctx = createCtx(nativeShared, sessionId);
 		execCalls.length = 0;
 		await assert.rejects(
 			() => runService({ continueRunId: prevRunId, task: "follow up virtual" }, ctx),

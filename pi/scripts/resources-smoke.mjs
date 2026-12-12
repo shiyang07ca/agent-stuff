@@ -50,6 +50,10 @@ try {
     const slash = reference.indexOf("/");
     assert.ok(runtime.getModel(reference.slice(0, slash), reference.slice(slash + 1)), `Missing model ${reference}`);
   }
+  const { modes } = JSON.parse(await readFile(join(shared, "modes.json"), "utf8"));
+  for (const [name, { provider, modelId }] of Object.entries(modes)) {
+    assert.ok(runtime.getModel(provider, modelId), `Missing model ${provider}/${modelId} for mode ${name} in modes.json`);
+  }
   const jiti = createJiti(import.meta.url, { interopDefault: true });
   const roleModels = await jiti.import(join(packageRoot, "extensions/shared/model-roles.ts"));
   const configuredRoles = roleModels.allConfiguredRoleModels();

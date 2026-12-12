@@ -14,21 +14,21 @@ export interface RoleModelConfig extends ModelRef {
 /** 独立终审与决策咨询模型（/review 与 review_work 共用）。 */
 export const REVIEWER_MODEL = {
 	provider: "sub2api",
-	model: "gpt-6-astra",
-	thinking: "high" as ThinkingLevel,
+	model: "gpt-6.3-astra",
+	thinking: "medium" as ThinkingLevel,
 } as const satisfies RoleModelConfig;
 
 /** 编排模式默认规划者模型。 */
 export const PLANNER_MODEL = {
 	provider: "sub2api",
-	model: "gpt-6-astra",
+	model: "gpt-6.3-astra",
 	thinking: "high" as ThinkingLevel,
 } as const satisfies RoleModelConfig;
 
 /** 编排模式允许互切而不关闭编排的规划者模型列表。 */
 export const PLANNER_MODELS = [
 	{ provider: "4router", model: "claude-opus-5-5" },
-	{ provider: "sub2api", model: "gpt-6-astra" },
+	{ provider: "sub2api", model: "gpt-6.3-astra" },
 ] as const satisfies readonly ModelRef[];
 
 /** 编排模式可用的实现者模型 profile。 */
