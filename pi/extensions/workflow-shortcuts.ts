@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const COARSE_ALIASES = new Set(["big", "b", "coarse"]);
 const NEXT_USAGE = "用法：/next [1-20] [big|b|coarse]，例如 /next、/next 3、/next big 3";
@@ -60,17 +60,10 @@ export function buildDiscussPrompt(args: string): string {
 分析选项、权衡和风险。要求挑战方案时，先找能推翻当前判断的事实、替代解释和最小验证方法，不自动启动独立审查。只有答案会实质改变判断时才提问。最后给出简洁、明确的推荐。${topic ? `\n\n讨论主题：${topic}` : ""}`;
 }
 
-const SINCE_ME = /^--since-me(?:\s+|$)/;
+export function buildRecapPrompt(args: string): string {
+	const focus = args.trim();
 
-export function buildRecapPrompt(args: string, userOffset?: number): string {
-	const incremental = SINCE_ME.test(args.trim());
-	const focus = args.trim().replace(SINCE_ME, "");
-	const limits = `默认只使用会话上下文，不调用工具。只有关注点明确要求核对项目状态时，才进行必要的只读检查。保持简洁。${focus ? `\n\n重点关注：${focus}` : ""}`;
-	if (incremental && userOffset !== undefined) {
-		return `从本条之前倒数第 ${userOffset} 条 user 消息（含扩展生成的消息一起计数）之后开始回顾。只说影响用户的变化、验证结果和仍需用户决定的事项，包括更早未决的选择，给出推荐与理由。没有待决项就直说。若压缩或排队导致起点无法确认，说明限制并改为全局回顾，不猜测。\n\n${limits}`;
-	}
-
-	return `${incremental ? "先说明无法确认上次交互输入，改为全局回顾。\n" : ""}根据当前对话恢复全局上下文，帮助我们重新明确方向。不要只关注最近一轮。
+	return `根据当前对话恢复全局上下文，帮助我们重新明确方向。不要只关注最近一轮。
 
 覆盖以下内容：
 
@@ -81,38 +74,10 @@ export function buildRecapPrompt(args: string, userOffset?: number): string {
 5. 计划偏移或变化
 6. 最佳下一步
 
-${limits}`;
+默认只使用会话上下文，不调用工具。只有关注点明确要求核对项目状态时，才进行必要的只读检查。保持简洁。${focus ? `\n\n重点关注：${focus}` : ""}`;
 }
 
 export default function workflowShortcuts(pi: ExtensionAPI) {
-	// 会话历史没有可靠的输入来源；仅匹配本次加载后、当前分支上的交互输入。
-	let lastInput: { text: string; after: string | null } | undefined;
-	pi.on("session_start", () => { lastInput = undefined; });
-	pi.on("input", (event, ctx) => {
-		if (event.source !== "interactive") return;
-		lastInput = event.text.trim() ? { text: event.text, after: ctx.sessionManager.getLeafId() } : undefined;
-	});
-
-	function userOffset(ctx: ExtensionContext): number | undefined {
-		if (!lastInput || ctx.hasPendingMessages()) return;
-		let offset = 0;
-		let match: number | undefined;
-		const branch = ctx.sessionManager.getBranch();
-		for (let i = branch.length - 1; i >= 0; i--) {
-			const entry = branch[i];
-			if (entry.id === lastInput.after) return match;
-			if (entry.type === "compaction" || entry.type === "branch_summary") return;
-			if (entry.type !== "message" || entry.message.role !== "user") continue;
-			offset++;
-			const content = entry.message.content;
-			const text = typeof content === "string" ? content : content.map(c => c.type === "text" ? c.text : "").join("");
-			if (text !== lastInput.text) continue;
-			if (match !== undefined) return;
-			match = offset;
-		}
-		return lastInput.after === null ? match : undefined;
-	}
-
 	pi.registerCommand("next", {
 		description: "根据当前进展推荐下一步行动。",
 		async handler(args, ctx) {
@@ -136,10 +101,9 @@ export default function workflowShortcuts(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("recap", {
-		description: "回顾全局，或用 --since-me 查看上次输入后的变化与待决事项。",
-		async handler(args, ctx) {
-			const offset = SINCE_ME.test(args.trim()) ? userOffset(ctx) : undefined;
-			pi.sendUserMessage(buildRecapPrompt(args, offset), { deliverAs: "followUp" });
+		description: "回顾整个会话的目标、进展、决策和下一步，可指定关注点。",
+		async handler(args) {
+			pi.sendUserMessage(buildRecapPrompt(args), { deliverAs: "followUp" });
 		},
 	});
 }

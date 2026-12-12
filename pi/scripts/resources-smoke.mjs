@@ -36,7 +36,7 @@ try {
   const themes = loader.getThemes().themes;
   assert.deepEqual(skills.map(s => s.name).sort(), ["native-web-search", "pi-share", "summarize", "update-changelog"]);
   assert.ok(skills.every(s => !s.disableModelInvocation));
-  assert.deepEqual(prompts.map(p => p.name).sort(), ["explain", "onboard", "plan", "refine", "reflect"]);
+  assert.deepEqual(prompts.map(p => p.name).sort(), ["explain", "how", "plan", "refine", "reflect", "why"]);
   const registered = extensions.extensions.flatMap(e => [...e.commands.values()]);
   for (const command of [...registered, ...prompts]) assert.match(command.description, /\p{Script=Han}/u, command.name);
   for (const prompt of prompts) assert.match(prompt.argumentHint, /\p{Script=Han}/u, prompt.name);
@@ -77,44 +77,20 @@ try {
   const handlers = new Map();
   let prompt;
   shortcuts.default({
-    on: (name, fn) => handlers.set(name, fn),
     registerCommand: (name, command) => handlers.set(name, command.handler),
     sendUserMessage(text, options) {
       assert.equal(options.deliverAs, "followUp");
       prompt = text;
     },
   });
-  const branch = [];
-  const ctx = {
-    hasPendingMessages: () => false,
-    sessionManager: { getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null },
-  };
-  const recap = (args = "--since-me") => handlers.get("recap")(args, ctx);
-  const input = (source, text) => {
-    handlers.get("input")({ source, text }, ctx);
-    branch.push({ type: "message", id: String(branch.length), message: { role: "user", content: [{ type: "text", text }] } });
-  };
-  input("interactive", "private request");
-  await recap("--since-me changes");
-  assert.match(prompt, /倒数第 1 条/);
-  assert.ok(prompt.endsWith("changes") && !prompt.includes("private request"));
-  input("extension", prompt);
-  input("extension", "continue");
-  await recap();
-  assert.match(prompt, /倒数第 3 条/);
-  await recap("--since-me-too");
-  assert.ok(prompt.includes("全局上下文") && prompt.endsWith("--since-me-too"));
-  await handlers.get("recap")("--since-me", { ...ctx, hasPendingMessages: () => true });
-  assert.match(prompt, /无法确认/);
-  branch.push({ id: "compact", type: "compaction" });
-  await recap();
-  assert.match(prompt, /无法确认/);
-  input("interactive", "after compaction");
-  await recap();
-  assert.match(prompt, /倒数第 1 条/);
-  handlers.get("session_start")();
-  await recap();
-  assert.match(prompt, /无法确认/);
+  const recap = handlers.get("recap");
+  await recap("");
+  const globalRecap = prompt;
+  assert.match(globalRecap, /全局/);
+  await recap("  验证结果  ");
+  assert.ok(prompt.startsWith(globalRecap) && prompt.endsWith("验证结果"));
+  await recap("  ");
+  assert.equal(prompt, globalRecap);
   const roleModels = await jiti.import(join(packageRoot, "extensions/shared/model-roles.ts"));
   const configuredRoles = roleModels.allConfiguredRoleModels();
   assert.ok(configuredRoles.length > 0, "Shared role model configuration must declare at least one model");

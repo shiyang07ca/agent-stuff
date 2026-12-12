@@ -44,7 +44,8 @@ pi --no-extensions -e ./extensions/files.ts
 Prompt commands 位于 [`commands`](commands)：
 
 - [`/explain`](commands/explain.md)：临时讲解助手。解释当前卡点、公式、截图、Anki 卡片、文档或代码，支持自然追问；不主动组织课程或保存学习进度。例如：`/explain 为什么标准化要除以标准差？`。也可以附上材料或文件路径；不带参数时结合当前对话确定解释对象。后续直接说“没懂”“举个例子”或“展开推导”即可，无需重复调用。
-- [`/onboard`](commands/onboard.md)：只读快速入门。无参数时介绍当前工程的业务与主要架构；有参数时只介绍指定的主题、模块或路径及必要背景，例如：`/onboard 权限和数据模型`、`/onboard extensions/orchestration`。
+- [`/how`](commands/how.md)：替代原 `/onboard`，只读了解当前系统。无参数时介绍项目用途、架构和代表性流程；指定问题或多个模块时追踪实际调用、状态变化和关键失败分支，例如 `/how 计划过期时如何阻止配置切换`。
+- [`/why`](commands/why.md)：只读追溯当初的决定及后续变化，区分历史依据、推断和今天仍成立的约束，例如 `/why apply 要求计划标识`。不带参数时结合当前讨论确定对象。
 - [`/plan`](commands/plan.md)：规划访谈模式。先检查项目，再通过短轮次问题把粗略想法整理为可执行计划；只规划，不实施。
 - [`/refine`](commands/refine.md)：合并原 `/sharpen` 与 `/reframe`。只读改写任务，按需辨析术语、查证跨领域解法及其局限，不执行原任务。
 - [`/reflect`](commands/reflect.md)：只读复盘，给出重复错误的证据和改进草案。实施需要另行授权。
@@ -55,7 +56,7 @@ Prompt commands 位于 [`commands`](commands)：
 
 - `/next [1-20] [big|b|coarse]`：简述当前状态并给出下一步。未指定数量时列出 1 至 5 个必要步骤；指定数量时严格按数量输出。`big`、`b` 和 `coarse` 使用粗粒度工作块，也接受 `/next 3 big`。
 - `/discuss [主题]`：只读讨论选项、权衡和风险。要求挑战方案时先找反例、替代解释与最小验证方法。
-- `/recap [--since-me] [关注点]`：默认回顾全局，不调用工具。`--since-me` 回顾上次可确认的交互输入之后的变化，保留更早仍待用户决定的事项。重载、压缩、模板展开或其他原因导致起点不明时退回全局。
+- `/recap [关注点]`：回顾整个会话的目标、进展、决策和下一步。默认不调用工具，只有明确要求核对项目状态时才做必要的只读检查。
 
 这三个命令在 Pi 空闲时立即执行；运行启动中或执行中调用时，作为 follow-up 排队，在当前运行结束后执行。
 
@@ -66,7 +67,7 @@ Prompt commands 位于 [`commands`](commands)：
 | 方案有多个选项，想先权衡风险再动手 | `/discuss` |
 | 想法还粗糙，需要短轮次问答收敛成可执行计划 | `/plan` |
 | 想改写任务、补充客观验证方式或查证专业术语 | `/refine` |
-| 想知道离开后有什么变化、还要决定什么 | `/recap --since-me` |
+| 想回顾当前进展和未决事项 | `/recap` |
 | 会话中反复踩坑，想把摩擦转成结构检查或技能修订 | `/reflect` |
 
 ## 技能（Skills）
@@ -77,6 +78,12 @@ Pi 专属技能位于 [`skills`](skills)。编排模式直接使用 `/orchestrat
 - [`pi-share`](skills/pi-share)：加载并解析 Pi 分享链接中的会话记录。
 - [`summarize`](skills/summarize)：把 URL 或本地文档转换为 Markdown，并可生成聚焦摘要。
 - [`update-changelog`](skills/update-changelog)：按仓库历史和现有风格更新 changelog。
+
+性能技能由全局配置分发，按[问题类型](../docs/engineering-skills.md#性能问题怎么选)单独点名即可：
+
+- `/skill:profile 分析这次导入的等待时间`
+- `/skill:benchmark 核对两个版本的吞吐、错误率和完成量`
+- `/skill:optimize 允许修改解析器，最多三轮，结果不变且耗时降低 20% 才保留`
 
 `audio-transcription`、`commit`、`ghidra`、`github`、`librarian`、`sentry`、`tmux`、`uv` 和 `web-browser` 等通用技能位于 [`custom-skills/`](../custom-skills/)，其中 `commit` 位于 `engineering/commit/`。这些技能按[根目录安装说明](../README.md)统一启用，`uv` 扩展位于本资源包。`make prepare` 同时准备浏览器技能依赖。Pi 原生读取 `~/.agents/skills`，无需额外路径配置。
 
