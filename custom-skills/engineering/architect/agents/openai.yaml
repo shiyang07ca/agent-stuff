@@ -1,5 +1,5 @@
 interface:
   display_name: "architect"
-  short_description: "找出当前结构为什么难改，并比较可以实际落地的修改方案"
+  short_description: "评估新设计或已有模块的职责、状态归属、失败恢复和演进成本"
 policy:
   allow_implicit_invocation: false

@@ -97,6 +97,18 @@ source = "custom-skills/engineering/debug"
 invocation = "implicit"
 
 [[skills]]
+source = "custom-skills/engineering/profile"
+invocation = "explicit"
+
+[[skills]]
+source = "custom-skills/engineering/benchmark"
+invocation = "explicit"
+
+[[skills]]
+source = "custom-skills/engineering/optimize"
+invocation = "explicit"
+
+[[skills]]
 source = "custom-skills/engineering/review"
 invocation = "explicit"
 

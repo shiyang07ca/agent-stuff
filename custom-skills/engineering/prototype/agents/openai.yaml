@@ -1,5 +1,5 @@
 interface:
   display_name: "prototype"
-  short_description: "用一个隔离、能运行的小原型回答明确的技术或交互问题"
+  short_description: "用隔离、可运行的原型确认可行性或比较技术和交互方案"
 policy:
   allow_implicit_invocation: false

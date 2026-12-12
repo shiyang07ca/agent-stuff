@@ -1,0 +1,5 @@
+interface:
+  display_name: "profile"
+  short_description: "用运行证据定位主要耗时、资源消耗和成本瓶颈，默认不修改实现"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "benchmark"
+  short_description: "建立可复跑的基线，比较候选或判断已有测量能否支持决策"
+policy:
+  allow_implicit_invocation: false

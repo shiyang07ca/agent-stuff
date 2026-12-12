@@ -1,0 +1,5 @@
+interface:
+  display_name: "optimize"
+  short_description: "在目标和预算内逐轮优化指标，复核收益并保护用户已有改动"
+policy:
+  allow_implicit_invocation: false
